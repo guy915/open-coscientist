@@ -111,7 +111,8 @@ jobs:
       - name: Install MCP server
         if: ${{ !cancelled() && needs.changes.outputs.mcp_server == 'true' }}
         # MCP dev extras omit mypy and the defusedxml stubs required by strict arxiv checking.
-        run: uv pip install --system -e "engine/mcp_server[dev]" mypy types-defusedxml
+        # The lock constrains the install, so CI tests the versions the image ships.
+        run: uv pip install --system -c requirements/mcp.txt -e "engine/mcp_server[dev]" mypy types-defusedxml
       - name: Run MCP server test suite
         if: ${{ !cancelled() && needs.changes.outputs.mcp_server == 'true' }}
         # The MCP editable install has no import map; resolve it as a directory package from
