@@ -137,7 +137,7 @@ write_files:
       SystemMaxUse=200M
 runcmd:
   - mkdir -p /srv/coscientist/data /etc/coscientist && chmod 700 /etc/coscientist
-  - git clone -q https://github.com/guy915/Open-Co-Scientist.git /srv/coscientist/repo
+  - git clone -q https://github.com/guy915/open-coscientist.git /srv/coscientist/repo
   - fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab
   - sysctl --system
   - systemctl restart systemd-journald
