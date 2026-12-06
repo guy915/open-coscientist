@@ -7,7 +7,7 @@ import {thirdPartyLicenses} from './scripts/third_party_licenses.mjs';
 
 // Preview must exercise the same policy as Cloudflare, including on deep links.
 const previewHeaders = Object.fromEntries(
-  readFileSync(path.resolve(__dirname, 'public/_headers'), 'utf8')
+  readFileSync(path.resolve(import.meta.dirname, 'public/_headers'), 'utf8')
     .split('\n/*\n')[1]
     .trim()
     .split('\n')
@@ -28,10 +28,10 @@ if (previewApi && /^http:\/\/127\.0\.0\.1:\d+$/.test(previewApi)) {
 
 export default defineConfig({
   preview: {headers: previewHeaders},
-  plugins: [react(), tailwindcss(), thirdPartyLicenses({root: __dirname})],
+  plugins: [react(), tailwindcss(), thirdPartyLicenses({root: import.meta.dirname})],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   build: {

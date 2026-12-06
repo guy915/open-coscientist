@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -402,16 +403,20 @@ def _extract_image_ocr(data: bytes, *, timeout: float = 60, pdf_worker: bool = F
 def _verify_image_dimensions(data: bytes) -> None:
     from PIL import Image
 
+    # Our own 20 MP cap is far below Pillow's bomb warning threshold, so the
+    # warning adds nothing; Pillow's hard DecompressionBombError still applies.
     try:
-        with Image.open(io.BytesIO(data)) as image:
-            if getattr(image, "n_frames", 1) > 16:
-                raise ValueError("image exceeds the 16 frame limit")
-            pixels = 0
-            for frame in range(getattr(image, "n_frames", 1)):
-                image.seek(frame)
-                pixels += image.width * image.height
-                if pixels > MAX_PDF_IMAGE_PIXELS_PER_IMAGE:
-                    raise ValueError("image exceeds the 20 megapixel decoded dimension limit")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data)) as image:
+                if getattr(image, "n_frames", 1) > 16:
+                    raise ValueError("image exceeds the 16 frame limit")
+                pixels = 0
+                for frame in range(getattr(image, "n_frames", 1)):
+                    image.seek(frame)
+                    pixels += image.width * image.height
+                    if pixels > MAX_PDF_IMAGE_PIXELS_PER_IMAGE:
+                        raise ValueError("image exceeds the 20 megapixel decoded dimension limit")
     except (OSError, Image.DecompressionBombError) as exc:
         raise ValueError("image dimensions could not be safely verified") from exc
 

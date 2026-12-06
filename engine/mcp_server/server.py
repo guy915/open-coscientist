@@ -5,16 +5,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from mcp_server.log_format import configure_json_logging, route_library_loggers
+
+# Route logging and Python warnings to JSON stdout before importing frameworks,
+# so import-time warnings (e.g. library deprecations) never reach raw stderr.
+configure_json_logging()
+
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastmcp import FastMCP
-
-from mcp_server.log_format import configure_json_logging, route_library_loggers
-
-configure_json_logging()
 
 # Load the server's co-located .env before importing tools that read it.
 # Deployments can also supply these variables directly.
