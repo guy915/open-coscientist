@@ -38,4 +38,4 @@ export const FONT = "'Google Sans', 'Google Sans Text', system-ui, sans-serif";
 export const MONO = "'Google Sans Code', ui-monospace, monospace";
 
 export const SITE = 'open-coscientist.com';
-export const REPO = 'github.com/guy915/open-co-scientist';
+export const REPO = 'github.com/guy915/open-coscientist';

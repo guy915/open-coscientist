@@ -170,7 +170,7 @@ function LandingHero({
               See how it works
             </Button>
             <ExternalLink
-              href="https://github.com/guy915/open-co-scientist"
+              href="https://github.com/guy915/open-coscientist"
               className={buttonClasses({variant: 'outlined', size: 'lg'})}
             >
               <GitHubMark />
