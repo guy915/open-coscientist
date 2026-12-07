@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass, replace
 
 from co_scientist.core.admission_windows import UTC_DAY_SECONDS, utc_day
-from co_scientist.core.exceptions import ProviderAdmissionError
+from co_scientist.core.exceptions import DailyProviderAdmissionError, ProviderAdmissionError
 from co_scientist.platform.db import connect, current_time, default_db_path, transaction
 from co_scientist.platform.db.anthropic_credit import (
     CreditReservation,
@@ -193,7 +193,7 @@ def reserve_provider(
             ).fetchone()
             calls, used = (row["calls"], row["tokens"]) if row else (0, 0)
             if calls + 1 > call_limit or used + tokens > token_limit:
-                raise ProviderAdmissionError("daily provider admission exhausted")
+                raise DailyProviderAdmissionError("daily provider admission exhausted")
         if app:
             _reserve_app(conn, owner, day, tokens)
         conn.execute("DELETE FROM provider_admissions WHERE day<?", (day,))

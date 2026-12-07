@@ -460,7 +460,9 @@ A successful call with reported usage then settles to its real prompt plus
 completion tokens (`settle_provider`, refunding the difference in one
 transaction, at most once per receipt). Failed calls, missing usage and
 interrupted streams keep the full reservation because billing may be
-uncertain. UTC-day quotas survive restarts and run/chat deletion.
+uncertain. UTC-day quotas survive restarts and run/chat deletion. When a
+research task hits a spent daily quota (`DailyProviderAdmissionError`), the
+task parks until 00:00 UTC and the run continues then, instead of failing.
 
 Scopes and defaults: global `APP_LLM_GLOBAL_CALLS_PER_DAY` /
 `APP_LLM_GLOBAL_TOKENS_PER_DAY` (1,024 calls, 32M tokens; also covers rotated

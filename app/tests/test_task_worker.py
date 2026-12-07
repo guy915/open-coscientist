@@ -520,6 +520,40 @@ def test_rate_limit_park_requeues_without_spending_an_attempt(
     assert reclaimed is not None and reclaimed.id == task.id
 
 
+def test_spent_daily_provider_cap_parks_until_utc_midnight(isolated_db: str) -> None:
+    from datetime import datetime, timezone
+
+    from co_scientist.core.exceptions import DailyProviderAdmissionError
+
+    run = seed_run("Daily cap park")
+    runs.update_run_status(run.id, RunStatus.RUNNING, db_path=isolated_db)
+    task = enqueue_task(
+        run.id,
+        "engine.fanout.verification.item",
+        "verify:seed",
+        max_attempts=3,
+        db_path=isolated_db,
+    )
+    leased = tasks.claim_task("worker", run_id=run.id, db_path=isolated_db)
+    assert leased is not None and leased.id == task.id
+    error = DailyProviderAdmissionError("daily provider admission exhausted")
+
+    assert task_worker_outcomes.failure_outcome(leased, error) == "parked"
+    task_worker_outcomes._handle_task_failure(leased, "worker", error, isolated_db)
+
+    parked = tasks.get_task(task.id, db_path=isolated_db)
+    assert parked is not None
+    assert parked.status == "queued", "a spent daily cap must not fail the run"
+    assert parked.attempt == 0
+    assert parked.available_at is not None
+    resumes = datetime.fromtimestamp(parked.available_at, tz=timezone.utc)
+    assert (resumes.hour, resumes.minute) == (0, 0)
+    assert 0 < parked.available_at - store_db.current_time() <= 86_400 + 15
+    still_running = runs.get_run(run.id, db_path=isolated_db)
+    assert still_running is not None
+    assert still_running.status == RunStatus.RUNNING.value
+
+
 @pytest.mark.asyncio
 async def test_cohort_keeps_polling_over_a_parked_task_instead_of_exiting(
     isolated_db: str, monkeypatch: pytest.MonkeyPatch
