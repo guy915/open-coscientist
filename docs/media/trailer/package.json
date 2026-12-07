@@ -19,5 +19,8 @@
     "@types/react": "^19.3.0",
     "playwright": "1.57",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
   }
 }
