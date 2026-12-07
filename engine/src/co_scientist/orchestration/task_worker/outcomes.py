@@ -4,10 +4,11 @@ import logging
 import random
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from co_scientist.core.exceptions import (
+    DailyProviderAdmissionError,
     LLMCallBudgetExceededError,
     LLMRateLimitParkError,
     LLMTimeoutError,
@@ -137,6 +138,21 @@ def _park_rate_limited_task(
     )
 
 
+def _park_until_daily_admission_resets(
+    task: ScientificTask,
+    worker_id: str,
+    exc: DailyProviderAdmissionError,
+    db_path: str | None,
+) -> None:
+    """A spent daily provider cap resets at 00:00 UTC; the run waits for it
+    instead of failing.
+    """
+    now = datetime.now(timezone.utc)
+    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    park = LLMRateLimitParkError(resume_at=midnight.timestamp(), reason="daily_admission")
+    _park_rate_limited_task(task, worker_id, park, db_path)
+
+
 def _is_terminal_failure(task: ScientificTask, *, retryable: bool) -> bool:
     """Cancel poisoned lookahead before terminal settlement so queued
     unclaimable dependents cannot keep the run alive.
@@ -221,6 +237,7 @@ _FAILURE_HANDLERS: tuple[tuple[type[Exception], _FailureHandler, str], ...] = (
     (engine_tasks.SafetyHoldError, _park_held_task, "parked"),
     (LLMRateLimitParkError, _park_rate_limited_task, "parked"),
     (ProviderCreditExhaustedError, _park_provider_rejected_task, "parked"),
+    (DailyProviderAdmissionError, _park_until_daily_admission_resets, "parked"),
     (UnsupportedTaskError, _fail_permanent_task, "failed"),
     (LLMCallBudgetExceededError, _fail_permanent_task, "failed"),
 )

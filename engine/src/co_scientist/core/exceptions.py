@@ -75,6 +75,10 @@ class ProviderAdmissionError(LLMCallBudgetExceededError):
         CoScientistError.__init__(self, reason)
 
 
+class DailyProviderAdmissionError(ProviderAdmissionError):
+    """A daily provider call or token cap is spent; it resets at 00:00 UTC."""
+
+
 class ProviderCreditExhaustedError(ProviderAdmissionError):
     """The provider rejected dispatch until its account is replenished."""
 

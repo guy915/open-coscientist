@@ -13,6 +13,7 @@ from litellm.exceptions import ContextWindowExceededError
 
 from co_scientist.core.backoff import jittered_backoff_seconds
 from co_scientist.core.exceptions import (
+    DailyProviderAdmissionError,
     FreeModelEligibilityError,
     LLMCallBudgetExceededError,
     LLMRateLimitParkError,
@@ -184,6 +185,9 @@ def _raise_if_platform_cap(error: Exception, attempt: Attempt) -> None:
 
 
 def _raise_if_unretryable(error: Exception, attempt: Attempt) -> None:
+    if isinstance(error, DailyProviderAdmissionError):
+        # Durable work parks until the cap resets; not an error.
+        raise error
     for kind, line in _NEVER_RETRIED:
         if isinstance(error, kind):
             logger.error(
