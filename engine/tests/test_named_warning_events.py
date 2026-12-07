@@ -61,3 +61,38 @@ def test_an_unnamed_event_exports_no_fields() -> None:
     record.diagnostic_fields = {"provider_message": "goal text"}
 
     assert "goal text" not in diagnostic_projection(record).getMessage()
+
+
+@pytest.mark.parametrize(
+    ("event", "fields", "expected"),
+    [
+        (
+            "retrieval.search_failed",
+            {"tool": "arxiv_search", "error_type": "ToolException"},
+            'tool="arxiv_search" error_type="ToolException"',
+        ),
+        (
+            "llm.not_retried",
+            {"attempt": 1, "error_type": "LLMTimeoutError"},
+            'attempt=1 error_type="LLMTimeoutError"',
+        ),
+        (
+            "task.rejected",
+            {"task_type": "engine.node.research_overview", "error_type": "ProviderAdmissionError"},
+            'task_type="engine.node.research_overview" error_type="ProviderAdmissionError"',
+        ),
+    ],
+)
+def test_failure_events_export_their_error_class(
+    event: str, fields: dict[str, object], expected: str
+) -> None:
+    record = logging.LogRecord(
+        "co_scientist.x", logging.ERROR, __file__, 5, "failed for %s", ("goal",), None
+    )
+    record.diagnostic_event = event
+    record.diagnostic_fields = fields
+
+    message = diagnostic_projection(record).getMessage()
+
+    assert message.endswith(f"event={event} at line 5; numeric values=[]; {expected}")
+    assert "goal" not in message

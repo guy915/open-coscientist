@@ -53,6 +53,11 @@ _DIAGNOSTIC_EVENTS = frozenset(
         "claim_gate.unverified",
         "report.redacted",
         "report.withheld",
+        # Failures that carry only their error class and the static tool,
+        # source or task kind, never the query or research text.
+        "retrieval.search_failed",
+        "llm.not_retried",
+        "task.rejected",
     }
 )
 
