@@ -585,14 +585,33 @@ export async function fetchWithSession(
   try {
     res = await fetch(url, init);
   } catch (error) {
-    // An offline browser is the visitor's connection, not a service fault.
-    if (navigator.onLine !== false) logFetchFailure(url, init, 'network');
+    // An offline browser is the visitor's connection, and an aborted request
+    // is the page's own choice; neither is a service fault.
+    if (navigator.onLine !== false && !init?.signal?.aborted) {
+      logNetworkFailure(url, init);
+    }
     throw error;
   }
+  networkFailing = false;
   if (!res.ok && !expectedStatuses.includes(res.status)) {
     logFetchFailure(url, init, res.status);
   }
   return res;
+}
+
+// Polls retry every minute, so one unreachable spell would otherwise log a
+// warning per poll. Record the first network failure and stay quiet until a
+// request gets any answer again.
+let networkFailing = false;
+
+function logNetworkFailure(url: string, init: RequestInit | undefined) {
+  if (networkFailing) return;
+  networkFailing = true;
+  logFetchFailure(url, init, 'network');
+}
+
+export function resetNetworkFailureForTests(): void {
+  networkFailing = false;
 }
 
 function logFetchFailure(

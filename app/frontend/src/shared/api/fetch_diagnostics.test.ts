@@ -1,8 +1,11 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {fetchWithSession} from './runs';
+import {fetchWithSession, resetNetworkFailureForTests} from './runs';
 import {DIAGNOSTIC_EVENT} from '@/shared/lib/diagnostic_events';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetNetworkFailureForTests();
+});
 
 function observe() {
   const details: unknown[] = [];
@@ -83,5 +86,34 @@ it('does not record a network failure while the browser is offline', async () =>
   await expect(fetchWithSession('/status')).rejects.toBe(error);
   observed.stop();
   onLine.mockRestore();
+  expect(observed.details).toEqual([]);
+});
+
+it('records one network failure per unreachable spell, then again after recovery', async () => {
+  const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+  vi.stubGlobal('fetch', fetchMock);
+  const observed = observe();
+  await expect(fetchWithSession('/status')).rejects.toThrow();
+  await expect(fetchWithSession('/status')).rejects.toThrow();
+  await expect(fetchWithSession('/api/launch-status')).rejects.toThrow();
+  fetchMock.mockResolvedValueOnce(new Response('{}', {status: 200}));
+  await fetchWithSession('/status');
+  await expect(fetchWithSession('/status')).rejects.toThrow();
+  observed.stop();
+  expect(observed.details).toHaveLength(2);
+});
+
+it('does not record a request the page aborted', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockRejectedValue(new DOMException('Aborted', 'AbortError')),
+  );
+  const observed = observe();
+  await expect(
+    fetchWithSession('/api/runs', {signal: controller.signal}),
+  ).rejects.toThrow();
+  observed.stop();
   expect(observed.details).toEqual([]);
 });

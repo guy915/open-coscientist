@@ -206,7 +206,7 @@ async def test_concurrent_arxiv_searches_are_process_paced_and_single_flight(
 
     monkeypatch.setattr(arxiv_search, "_sleep", sleep, raising=False)
     monkeypatch.setattr(arxiv_search, "_monotonic", lambda: now, raising=False)
-    monkeypatch.setattr(arxiv_search, "make_client", lambda _timeout: Client())
+    monkeypatch.setattr(arxiv_search, "make_client", lambda _timeout, **_kwargs: Client())
 
     await asyncio.gather(
         arxiv_search.search_arxiv("resistance"),

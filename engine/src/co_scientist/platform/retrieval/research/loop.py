@@ -373,7 +373,19 @@ class _Session:
             try:
                 hits = await self._shared_search(query, source)
             except Exception as exc:
-                logger.warning("Search failed (%s)", type(exc).__name__)
+                logger.warning(
+                    "Search failed (%s)",
+                    type(exc).__name__,
+                    # Named event shape from platform.llm.failure_log; this
+                    # package imports nothing else from the repo.
+                    extra={
+                        "diagnostic_event": "retrieval.search_failed",
+                        "diagnostic_fields": {
+                            "source": source,
+                            "error_type": type(exc).__name__,
+                        },
+                    },
+                )
                 return SearchCall(
                     question=question,
                     query=query,

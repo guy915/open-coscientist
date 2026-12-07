@@ -22,6 +22,9 @@ from mcp_server.tools._results import failed, non_raising, ok
 logger = logging.getLogger(__name__)
 
 _ARXIV_API_URL = "https://export.arxiv.org/api/query"
+# arXiv asks API clients to identify themselves; the production server got
+# HTTP 403 on every call with httpx's default User-Agent.
+_ARXIV_HEADERS = {"User-Agent": "open-coscientist/1.0 (+https://open-coscientist.com)"}
 _ARXIV_MIN_REQUEST_INTERVAL_SECONDS = 3.0
 _ARXIV_MAX_RETRY_DELAY_SECONDS = 10.0
 _ARXIV_REQUEST_LOCK = asyncio.Lock()
@@ -165,7 +168,7 @@ async def search_arxiv(query: str, max_results: int = 10) -> dict[str, Any]:
         "max_results": str(limit),
     }
     try:
-        async with make_client(30) as client:
+        async with make_client(30, headers=_ARXIV_HEADERS) as client:
             async with asyncio.timeout(30):
                 response = await _paced_get(client, params)
                 response.raise_for_status()

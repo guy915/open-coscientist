@@ -22,6 +22,7 @@ from co_scientist.platform.db.models import (
     ScientificTask,
     TaskFailure,
 )
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +171,14 @@ def _fail_permanent_task(
         release_run_call_budget(task.run_id)
         logger.error("Task %s aborted: %s", task.id, exc)
     else:
-        logger.error("Task %s rejected: %s", task.id, exc)
+        logger.error(
+            "Task %s rejected: %s",
+            task.id,
+            exc,
+            extra=diagnostic_extra(
+                "task.rejected", task_type=task.task_type, error_type=type(exc).__name__
+            ),
+        )
 
 
 def _is_retryable(exc: Exception) -> bool:

@@ -186,7 +186,13 @@ def _raise_if_platform_cap(error: Exception, attempt: Attempt) -> None:
 def _raise_if_unretryable(error: Exception, attempt: Attempt) -> None:
     for kind, line in _NEVER_RETRIED:
         if isinstance(error, kind):
-            logger.error(line, attempt.number)
+            logger.error(
+                line,
+                attempt.number,
+                extra=diagnostic_extra(
+                    "llm.not_retried", attempt=attempt.number, **provider_error_fields(error)
+                ),
+            )
             raise error
     if isinstance(error, FreeModelEligibilityError):
         raise error

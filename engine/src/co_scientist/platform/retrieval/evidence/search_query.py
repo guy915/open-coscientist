@@ -10,6 +10,7 @@ from langchain_core.tools import ToolException
 
 from co_scientist.core.backoff import jittered_backoff_seconds
 from co_scientist.core.constants import LITERATURE_REVIEW_RECENCY_YEARS
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.platform.retrieval.evidence.retrieval_support import (
     describe_exception,
 )
@@ -194,7 +195,15 @@ async def _attempt_query(
     except Exception as e:
         detail = describe_exception(e)
         level = logging.WARNING if isinstance(e, _SourceUnavailable) else logging.ERROR
-        logger.log(level, "Search failed for %s: %s", label, detail)
+        logger.log(
+            level,
+            "Search failed for %s: %s",
+            label,
+            detail,
+            extra=diagnostic_extra(
+                "retrieval.search_failed", tool=tool_name, error_type=type(e).__name__
+            ),
+        )
         if ctx.errors is not None:
             ctx.errors.append(f"{label}: {detail}")
         return None
