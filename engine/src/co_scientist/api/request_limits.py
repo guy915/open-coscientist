@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import tempfile
 import threading
 import time
@@ -15,22 +16,34 @@ from co_scientist.api.operator_access import has_admin_token
 from co_scientist.core.exceptions import StorageAdmissionError
 from co_scientist.platform.db.admission import connecting_host
 from co_scientist.platform.db.storage_admission import reserve_write, scoped_peer
+from co_scientist.platform.llm.failure_log import diagnostic_extra
+
+logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _buffering: Counter[str] = Counter()
 _MAX_JSON_BYTES = 256_000
 _MAX_UPLOAD_BYTES = 26 * 1024 * 1024
+# A full store must not lock operators out of pausing or draining the service.
+_OPERATOR_PATHS = {"/api/launch-control", "/api/deployment/quiesce"}
 
 
 async def storage_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    return JSONResponse({"detail": "storage admission exhausted"}, status_code=429)
+    return JSONResponse({"detail": str(exc)}, status_code=429)
 
 
 def _reserve_input(owner: str, peer: str, size: int) -> None:
     try:
         reserve_write(owner, peer, size)
-    except StorageAdmissionError:
-        raise HTTPException(status_code=429, detail="input admission exhausted") from None
+    except StorageAdmissionError as exc:
+        # A limit that closes the service to everyone must reach error tracking.
+        logger.log(
+            logging.ERROR if exc.service_wide else logging.WARNING,
+            "Visitor write refused: %s",
+            exc,
+            extra=diagnostic_extra("storage.admission_refused", reason=str(exc)),
+        )
+        raise HTTPException(status_code=429, detail=str(exc)) from None
 
 
 class RequestLimitsMiddleware:
@@ -46,7 +59,7 @@ class RequestLimitsMiddleware:
             await self.app(scope, receive, send)
             return
         request = Request(scope)
-        operator_control = path.rstrip("/") == "/api/launch-control" and has_admin_token(request)
+        operator_control = path.rstrip("/") in _OPERATOR_PATHS and has_admin_token(request)
         try:
             owner = "" if operator_control else principal_for_request(request).subject
         except HTTPException as exc:
@@ -79,9 +92,9 @@ class RequestLimitsMiddleware:
             if admitted:
                 _buffering.update(keys)
         if not admitted:
-            await JSONResponse({"detail": "request buffering limit reached"}, status_code=429)(
-                scope, receive, send
-            )
+            await JSONResponse(
+                {"detail": "Too many requests at once. Try again in a moment."}, status_code=429
+            )(scope, receive, send)
             return
         try:
             with tempfile.SpooledTemporaryFile(max_size=65_536) as body:

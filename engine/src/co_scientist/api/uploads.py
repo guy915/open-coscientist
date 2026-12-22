@@ -11,7 +11,9 @@ from co_scientist.platform.db.storage_admission import current_peer
 async def extract_upload(file: UploadFile, *, owner: str = "") -> ingest.ExtractedDocument:
     peer = current_peer()
     if not extraction_admission.acquire(owner, peer):
-        raise HTTPException(status_code=429, detail="document extraction capacity reached")
+        raise HTTPException(
+            status_code=429, detail="Too many documents at once. Try again in a moment."
+        )
     submitted = False
     try:
         data = await file.read(ingest.MAX_UPLOAD_BYTES + 1)

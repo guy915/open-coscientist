@@ -19,8 +19,10 @@ healthchecks do not replace these recurring monitors.
 | Site up | `https://open-coscientist.com/` | status is not 200 |
 
 `/health` returns 503 only when the store is unreachable. A stuck run, a
-terminally failed task or low disk report `"status":"degraded"` with 200, so
-the keyword monitor is what catches them. The public response hides check
+terminally failed task, low disk or a database above half of
+`ANONYMOUS_STORE_MAX_BYTES` report `"status":"degraded"` with 200, so the
+keyword monitor is what catches them. At 100% of that limit the API refuses
+every visitor write with 429: raise the limit before then. The public response hides check
 detail, so it is safe to poll. Do not monitor the MCP service: it is private
 to the VM's Compose network.
 

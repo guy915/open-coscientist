@@ -66,7 +66,9 @@ def claim_session(conn: sqlite3.Connection, owner: str, host: str, day: int) -> 
         global_count >= settings.anonymous_sessions_per_day
         or host_count >= settings.anonymous_sessions_per_host_per_day
     ):
-        raise ProviderAdmissionError("daily anonymous session admission exhausted")
+        raise ProviderAdmissionError(
+            "The limit for new visitors today is reached. Try again after midnight UTC."
+        )
     conn.execute("DELETE FROM anonymous_admissions WHERE day<?", (day,))
     conn.execute("INSERT INTO anonymous_admissions VALUES (?,?,?)", (day, host, owner))
 
@@ -94,7 +96,9 @@ def claim_run(conn: sqlite3.Connection, run_id: str, owner: str, host: str, *, f
             )
         )
     ):
-        raise ProviderAdmissionError("daily run admission exhausted; try again tomorrow (UTC)")
+        raise ProviderAdmissionError(
+            "The limit for runs today is reached. Try again after midnight UTC."
+        )
     conn.execute(
         "INSERT INTO run_admissions VALUES (?,?,?,?,?)", (run_id, owner, host, day, int(free))
     )
@@ -281,7 +285,9 @@ def claim_continuation(
         settings.continuations_per_run_per_day,
     )
     if any(count >= limit for count, limit in zip(counts, limits, strict=True)):
-        raise ProviderAdmissionError("daily continuation admission exhausted")
+        raise ProviderAdmissionError(
+            "The limit for continuing runs today is reached. Try again after midnight UTC."
+        )
     key = f"{prefix}{input_id}"
     cost = 0
     if free:
@@ -296,7 +302,9 @@ def claim_continuation(
             (owner, day * UTC_DAY_SECONDS),
         ).fetchone()[0]
         if settings.free_credits_per_day > 0 and used + cost > settings.free_credits_per_day:
-            raise ProviderAdmissionError("daily free run admission exhausted")
+            raise ProviderAdmissionError(
+                "You have used your free runs for today. Try again after midnight UTC."
+            )
     # A continuation consumes the shared run envelope, even if its original run is old.
     claim_run(conn, key, owner, host, free=cost)
     if free:

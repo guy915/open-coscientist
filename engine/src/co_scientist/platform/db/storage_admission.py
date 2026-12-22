@@ -25,6 +25,13 @@ def scoped_peer(peer: str) -> Iterator[None]:
         _peer.reset(token)
 
 
+def store_bytes(conn: sqlite3.Connection) -> int:
+    """Live database size; pages freed by deletions are reusable headroom."""
+    pages = int(conn.execute("PRAGMA page_count").fetchone()[0])
+    free = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
+    return (pages - free) * int(conn.execute("PRAGMA page_size").fetchone()[0])
+
+
 def reserve_write(
     owner: str, peer: str, size: int, *, conn: sqlite3.Connection | None = None, requests: int = 1
 ) -> None:
@@ -53,11 +60,12 @@ def reserve_write(
     )
     # Denied handlers, failed parses and deletions never refund daily admission.
     with nullcontext(conn) if conn is not None else transaction() as conn:
-        pages = int(conn.execute("PRAGMA page_count").fetchone()[0])
-        free = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
-        page_size = int(conn.execute("PRAGMA page_size").fetchone()[0])
-        if (pages - free) * page_size + max(size, 512) * 4 > settings.anonymous_store_max_bytes:
-            raise StorageAdmissionError("service storage admission exhausted")
+        if store_bytes(conn) + max(size, 512) * 4 > settings.anonymous_store_max_bytes:
+            raise StorageAdmissionError(
+                "Co-Scientist's storage is full, so it cannot save new work right now. "
+                "Your existing work is safe.",
+                service_wide=True,
+            )
         for scope, subject, row_limit, byte_limit in budgets:
             row = conn.execute(
                 "SELECT requests,bytes FROM input_admissions WHERE day=? AND scope=? AND subject=?",
@@ -65,7 +73,14 @@ def reserve_write(
             ).fetchone()
             count, used = (int(row[0]), int(row[1])) if row else (0, 0)
             if count + requests > row_limit or used + max(size, 512) > byte_limit:
-                raise StorageAdmissionError("daily input admission exhausted")
+                raise StorageAdmissionError(
+                    "Co-Scientist has reached its limit for new messages today. "
+                    "Try again after midnight UTC."
+                    if scope == "global"
+                    else "You have reached the limit for new messages today. "
+                    "Try again after midnight UTC.",
+                    service_wide=scope == "global",
+                )
         conn.execute("DELETE FROM input_admissions WHERE day<?", (day,))
         for scope, subject, _, _ in budgets:
             conn.execute(
@@ -91,7 +106,9 @@ def check_staged_storage(conn: sqlite3.Connection, owner: str, peer: str, size: 
             args,
         ).fetchone()
         if count >= rows or used + size + 256 > byte_limit:
-            raise StorageAdmissionError("staged document storage admission exhausted")
+            raise StorageAdmissionError(
+                "There is not enough storage left for this document. Try a smaller one."
+            )
 
 
 def check_run_input_storage(
@@ -136,4 +153,7 @@ def check_run_input_storage(
             args,
         ).fetchone()
         if count >= rows or used + size + 256 > getattr(settings, f"{prefix}_{scope}_bytes"):
-            raise StorageAdmissionError("stored input admission exhausted")
+            raise StorageAdmissionError(
+                "There is not enough storage left for this message or document. "
+                "Delete runs you no longer need, or try something smaller."
+            )
