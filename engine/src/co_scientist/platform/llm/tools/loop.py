@@ -18,6 +18,7 @@ from co_scientist.platform.llm.attempts.escalation import (
     escalated_max_tokens,
 )
 from co_scientist.platform.llm.attempts.retry import Attempt, AttemptPlan, run_attempts
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.platform.llm.precall import _prepare_llm_call
 from co_scientist.platform.llm.request.completion import (
     _acompletion_within_timeout,
@@ -252,6 +253,7 @@ def _spend_exhausted(spent: int, loop: ToolLoop, iteration: int) -> bool:
         loop.max_prompt_tokens,
         iteration,
         spent,
+        extra=diagnostic_extra("llm.tool_budget_spent"),
     )
     return True
 

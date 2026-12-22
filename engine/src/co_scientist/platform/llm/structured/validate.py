@@ -9,6 +9,7 @@ import jsonschema
 from jsonschema.exceptions import ValidationError
 
 from co_scientist.core.exceptions import ResponseParseError
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.platform.telemetry.progress import record_schema_degradation
 
 logger = logging.getLogger(__name__)
@@ -318,6 +319,7 @@ def parse_tool_loop_json(final_response: str, list_key: str, phase_label: str) -
             "Failed to parse %s JSON response after all repair attempts (%s characters)",
             phase_label,
             len(final_response),
+            extra=diagnostic_extra("llm.json_unparseable", phase=phase_label),
         )
         raise ResponseParseError(f"{phase_label} returned invalid JSON that could not be repaired")
 
@@ -325,6 +327,7 @@ def parse_tool_loop_json(final_response: str, list_key: str, phase_label: str) -
         logger.warning(
             "%s JSON response required major repairs (possible truncation)",
             phase_label,
+            extra=diagnostic_extra("llm.json_repaired", phase=phase_label),
         )
 
     return coerce_json_list(
@@ -467,6 +470,7 @@ def _truncate_string_value(value: str, max_length: Any, field_path: str) -> str:
         len(value),
         len(truncated),
         max_length,
+        extra=diagnostic_extra("llm.text_truncated"),
     )
     return truncated
 
@@ -485,12 +489,19 @@ def _validation_feedback(error: ValidationError) -> str:
 
 
 def _log_json_parse_failure_diagnostics(last_response_text: str) -> None:
-    logger.error("Failed to parse JSON response after all repair attempts.")
-    logger.error("Response length: %s chars", len(last_response_text))
+    position: int | None = None
+    reason = "none"
     try:
         json.loads(last_response_text)
     except json.JSONDecodeError as error:
-        logger.error("JSON error at position %s: %s", error.pos, error.msg)
+        position, reason = error.pos, error.msg
+    logger.error(
+        "Failed to parse JSON response after all repair attempts (%s chars, error at %s: %s)",
+        len(last_response_text),
+        position,
+        reason,
+        extra=diagnostic_extra("llm.json_unparseable", parse_error=reason),
+    )
 
 
 def _raise_validation_error(last_error: ValidationError, max_attempts: int) -> NoReturn:

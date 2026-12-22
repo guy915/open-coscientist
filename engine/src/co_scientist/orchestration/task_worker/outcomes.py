@@ -23,7 +23,7 @@ from co_scientist.platform.db.models import (
     ScientificTask,
     TaskFailure,
 )
-from co_scientist.platform.llm.failure_log import diagnostic_extra
+from co_scientist.platform.llm.failure_log import diagnostic_extra, provider_error_fields
 
 logger = logging.getLogger(__name__)
 
@@ -185,7 +185,14 @@ def _fail_permanent_task(
         from co_scientist.platform.llm import release_run_call_budget
 
         release_run_call_budget(task.run_id)
-        logger.error("Task %s aborted: %s", task.id, exc)
+        logger.error(
+            "Task %s aborted: %s",
+            task.id,
+            exc,
+            extra=diagnostic_extra(
+                "task.aborted", task_type=task.task_type, error_type=type(exc).__name__
+            ),
+        )
     else:
         logger.error(
             "Task %s rejected: %s",
@@ -223,10 +230,11 @@ def _fail_retryable_task(
         stop_run=unknown_provider_outcome,
         db_path=db_path,
     )
+    failed = diagnostic_extra("task.failed", task_type=task.task_type, **provider_error_fields(exc))
     if isinstance(exc, LLMTimeoutError) and not exc.zero_cost_admitted:
-        logger.exception("Task %s failed with an unknown provider outcome", task.id)
+        logger.exception("Task %s failed with an unknown provider outcome", task.id, extra=failed)
     else:
-        logger.exception("Task %s failed", task.id)
+        logger.exception("Task %s failed", task.id, extra=failed)
 
 
 # First matching failure type wins; unmatched exceptions retain the retryable

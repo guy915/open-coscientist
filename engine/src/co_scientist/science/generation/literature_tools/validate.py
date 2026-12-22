@@ -30,6 +30,7 @@ from co_scientist.platform.llm import (
     call_llm_with_tools,
     parse_tool_loop_json,
 )
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.platform.retrieval.evidence.search_query import call_search_tool
 from co_scientist.platform.retrieval.evidence.search_support import normalize_search_response
 from co_scientist.platform.retrieval.tools.provider import MCPToolProvider
@@ -429,6 +430,9 @@ def _partition_synthesis_results(
                 "Batch %s failed (%s); will retry hypotheses individually",
                 i + 1,
                 result,
+                extra=diagnostic_extra(
+                    "generation.synthesis_failed", error_type=type(result).__name__
+                ),
             )
             failed_batches.append((i, batches[i]))
         else:
@@ -514,6 +518,7 @@ async def _retry_one_hypothesis(
             batch_idx + 1,
             hyp_idx + 1,
             e,
+            extra=diagnostic_extra("generation.synthesis_failed", error_type=type(e).__name__),
         )
         return
 

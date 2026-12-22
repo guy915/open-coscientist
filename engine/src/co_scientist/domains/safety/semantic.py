@@ -12,6 +12,7 @@ from co_scientist.platform.llm import (
     call_llm_json,
     coerce_json_list,
 )
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 
 logger = logging.getLogger(__name__)
 
@@ -238,7 +239,11 @@ def _assessment_unavailable_decision(
 def semantic_safety_error_decision(
     stage: str, model: str, baseline: SafetyDecision, exc: Exception
 ) -> SafetyDecision:
-    logger.warning("Contextual safety assessment failed: %s", exc)
+    logger.warning(
+        "Contextual safety assessment failed: %s",
+        exc,
+        extra=diagnostic_extra("safety.assessment_failed", error_type=type(exc).__name__),
+    )
     return _assessment_unavailable_decision(stage, baseline, f"semantic:{model}:error")
 
 

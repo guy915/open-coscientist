@@ -9,6 +9,7 @@ from co_scientist.core.exceptions import TASK_CONTROL_FLOW_ERRORS
 from co_scientist.domains.research_state.models import Hypothesis
 from co_scientist.domains.research_state.state import WorkflowState
 from co_scientist.platform.llm import CompletionSpec, LLMCallOptions, call_llm_json
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.platform.retrieval.article import Article
 from co_scientist.science.evidence_context import (
     RETRIEVED_LABEL,
@@ -72,6 +73,7 @@ async def _retrieve_parent_evidence(state: WorkflowState, hypothesis: Hypothesis
             "Enhancement grounding retrieval degraded for %s: %s",
             hypothesis.id,
             errors,
+            extra=diagnostic_extra("evolve.grounding_degraded", failures=len(errors)),
         )
     return articles
 

@@ -217,6 +217,38 @@ async def test_concurrent_arxiv_searches_are_process_paced_and_single_flight(
     assert peak == 1
 
 
+async def test_a_slow_arxiv_answer_does_not_time_out_the_searches_queued_behind_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    class Client:
+        async def __aenter__(self) -> "Client":
+            return self
+
+        async def __aexit__(self, *_: Any) -> bool:
+            return False
+
+        async def get(self, *_: Any, **__: Any) -> httpx.Response:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                await asyncio.Event().wait()
+            request = httpx.Request("GET", "https://export.arxiv.org/api/query")
+            return httpx.Response(200, text=_feed(), request=request)
+
+    monkeypatch.setattr(arxiv_search, "_ARXIV_MIN_REQUEST_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(arxiv_search, "_ARXIV_REQUEST_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(arxiv_search, "make_client", lambda _timeout, **_kwargs: Client())
+
+    slow, *queued = await asyncio.gather(
+        *(arxiv_search.search_arxiv(f"query {index}") for index in range(4))
+    )
+
+    assert slow["status"] == "failed"
+    assert [result["status"] for result in queued] == ["ok"] * 3
+
+
 async def test_cancelling_an_arxiv_retry_releases_the_process_pacer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -273,6 +305,23 @@ def _payload(source: str = "MED", **overrides: object) -> dict[str, object]:
 
 
 @pytest.mark.usefixtures("_no_retry_wait")
+@pytest.mark.usefixtures("_no_retry_wait")
+@pytest.mark.parametrize(("status", "requests_sent"), [(503, 2), (400, 1)])
+async def test_europepmc_retries_only_brief_gateway_errors(
+    monkeypatch: pytest.MonkeyPatch, status: int, requests_sent: int
+) -> None:
+    requests = transport_responses(
+        monkeypatch,
+        httpx.Response(status, json={}),
+        httpx.Response(200, json={"resultList": {"result": []}}),
+    )
+
+    result = await europepmc_search.search_europepmc("PKMYT1")
+
+    assert result["status"] == ("ok" if status == 503 else "failed")
+    assert len(requests) == requests_sent
+
+
 class TestEuropepmcSearch:
     @pytest.mark.parametrize(("source", "preprint"), [("PPR", True), ("MED", False)])
     async def test_a_record_says_whether_it_was_peer_reviewed(

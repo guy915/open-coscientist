@@ -14,6 +14,7 @@ from co_scientist.platform.llm import (
     LLMCallOptions,
     call_llm_json,
 )
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.science.scheduling import (
     Budget,
     SchedulerStats,
@@ -265,7 +266,11 @@ async def choose_supervisor_task(
     except TASK_CONTROL_FLOW_ERRORS:
         raise
     except Exception as exc:
-        logger.warning("Supervisor allocation failed; using fallback: %s", exc)
+        logger.warning(
+            "Supervisor allocation failed; using fallback: %s",
+            exc,
+            extra=diagnostic_extra("supervisor.fallback", error_type=type(exc).__name__),
+        )
         fallback = validate_decision(baseline, stats)
         return fallback, "reconstructed-fallback", 1
 

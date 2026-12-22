@@ -384,6 +384,7 @@ class _InterviewRoutedStream:
                 ) from error
             except Exception as error:
                 if slot == "azure":
+                    _note_last_failure(slot, model, error)
                     if isinstance(error, (ProviderAdmissionError, LLMTimeoutError)):
                         raise
                     raise ProviderAdmissionError(UNAVAILABLE) from error
@@ -450,6 +451,7 @@ class _InterviewRoutedStream:
                 ) from error
             if self._slot == "azure":
                 self._done = True
+                _note_last_failure(self._slot, str(self._args["model"]), error)
                 if isinstance(error, (ProviderAdmissionError, LLMTimeoutError)):
                     raise
                 raise ProviderAdmissionError(UNAVAILABLE) from error
@@ -496,7 +498,9 @@ class _InterviewRoutedStream:
             raise ProviderAdmissionError(
                 "The provider truncated the interview response at its output limit."
             )
-        if not await self._advance("refusal" if declined else "output_cap", False):
+        reason = "refusal" if declined else "output_cap"
+        _note_declined(self._slot, str(self._args["model"]), reason)
+        if not await self._advance(reason, False):
             self._done = True
             raise ProviderAdmissionError(UNAVAILABLE)
         return True
@@ -592,6 +596,29 @@ def _note_failure(path: str, slot: Slot, model: str, error: Exception, reason: s
         else None
     )
     log_provider_failure(slot=slot, model=model, error=error, reason=reason, blocked_until=blocked)
+
+
+def _note_declined(slot: Slot, model: str, reason: str) -> None:
+    """A refusal or cut-off answer raises nothing; without this line, a run it
+    ends shows only "No model is available"."""
+    logger.warning(
+        "Provider %s gave no usable answer (%s)",
+        slot,
+        reason,
+        extra=diagnostic_extra(
+            "llm.response_declined",
+            slot=slot,
+            model=model,
+            reason=reason,
+            role=current_call_policy().role,
+        ),
+    )
+
+
+def _note_last_failure(slot: Slot, model: str, error: Exception) -> None:
+    """Azure is the last slot, so its cause would vanish behind "No model is
+    available"."""
+    log_provider_failure(slot=slot, model=model, error=error, reason="last_provider_failed")
 
 
 def _free_route_error(slot: Slot, error: Exception) -> bool:
@@ -775,6 +802,7 @@ async def routed_completion(
                 )
             if declined or (limited and slot == "anthropic"):
                 previous, reason, sticky = slot, "refusal" if declined else "output_cap", False
+                _note_declined(slot, str(args["model"]), reason)
                 continue
             return response
         except (AnthropicCreditUnavailableError, OpenRouterCapacityError) as error:
@@ -790,6 +818,7 @@ async def routed_completion(
             _note_failure(path, slot, str(args["model"]), error, reason)
         except Exception as error:
             if slot == "azure":
+                _note_last_failure(slot, str(args["model"]), error)
                 if isinstance(error, (ProviderAdmissionError, LLMTimeoutError)):
                     raise
                 raise ProviderAdmissionError(UNAVAILABLE) from error

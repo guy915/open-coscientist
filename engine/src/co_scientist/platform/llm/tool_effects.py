@@ -7,6 +7,8 @@ from collections.abc import Callable
 from enum import Flag, auto
 from typing import Any
 
+from co_scientist.platform.llm.failure_log import diagnostic_extra
+
 logger = logging.getLogger(__name__)
 
 
@@ -91,6 +93,7 @@ def resolve_tool_effects(mcp_tool_name: str) -> ToolEffect:
         logger.warning(
             "tool registry unavailable resolving effects for %r; treating the tool as a barrier",
             mcp_tool_name,
+            extra=diagnostic_extra("llm.tool_undeclared"),
         )
         return UNDECLARED_EFFECTS
 
@@ -98,6 +101,7 @@ def resolve_tool_effects(mcp_tool_name: str) -> ToolEffect:
         logger.warning(
             "no registry entry for tool %r; treating it as a barrier",
             mcp_tool_name,
+            extra=diagnostic_extra("llm.tool_undeclared"),
         )
         return UNDECLARED_EFFECTS
     return parse_effects(tool.effects)

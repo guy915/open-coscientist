@@ -27,6 +27,10 @@ _ARXIV_API_URL = "https://export.arxiv.org/api/query"
 _ARXIV_HEADERS = {"User-Agent": "open-coscientist/1.0 (+https://open-coscientist.com)"}
 _ARXIV_MIN_REQUEST_INTERVAL_SECONDS = 3.0
 _ARXIV_MAX_RETRY_DELAY_SECONDS = 10.0
+# One slow answer must not use up the time of the searches queued behind it, so
+# each request has its own limit and the queue a longer one.
+_ARXIV_REQUEST_TIMEOUT_SECONDS = 20.0
+_ARXIV_TOTAL_TIMEOUT_SECONDS = 60.0
 _ARXIV_REQUEST_LOCK = asyncio.Lock()
 _ARXIV_NEXT_REQUEST_AT: float | None = None
 _sleep = asyncio.sleep
@@ -133,7 +137,8 @@ async def _paced_get(client: httpx.AsyncClient, params: dict[str, str]) -> httpx
 
             started_at = _monotonic()
             _ARXIV_NEXT_REQUEST_AT = started_at + _ARXIV_MIN_REQUEST_INTERVAL_SECONDS
-            response = await client.get(_ARXIV_API_URL, params=params)
+            async with asyncio.timeout(_ARXIV_REQUEST_TIMEOUT_SECONDS):
+                response = await client.get(_ARXIV_API_URL, params=params)
             if response.status_code != 429:
                 return response
 
@@ -168,8 +173,8 @@ async def search_arxiv(query: str, max_results: int = 10) -> dict[str, Any]:
         "max_results": str(limit),
     }
     try:
-        async with make_client(30, headers=_ARXIV_HEADERS) as client:
-            async with asyncio.timeout(30):
+        async with make_client(_ARXIV_REQUEST_TIMEOUT_SECONDS, headers=_ARXIV_HEADERS) as client:
+            async with asyncio.timeout(_ARXIV_TOTAL_TIMEOUT_SECONDS):
                 response = await _paced_get(client, params)
                 response.raise_for_status()
         records = _parse_feed(response.text)[:limit]

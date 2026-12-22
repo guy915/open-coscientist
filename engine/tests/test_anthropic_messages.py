@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,10 @@ import pytest
 
 from co_scientist.core.exceptions import ProviderAdmissionError
 from co_scientist.platform.db import connect
-from co_scientist.platform.db.anthropic_credit import AnthropicPromptTooLongError
+from co_scientist.platform.db.anthropic_credit import (
+    AnthropicCreditUnavailableError,
+    AnthropicPromptTooLongError,
+)
 from co_scientist.platform.llm.admission.anthropic import credit_config
 from co_scientist.platform.llm.admission.service import scoped_client
 from co_scientist.platform.llm.request.anthropic import (
@@ -170,6 +174,44 @@ def test_credit_error_classification_uses_transport_errors_only() -> None:
     assert not is_credit_error(
         ValueError("Your credit balance is too low to access the Anthropic API")
     )
+
+
+async def test_a_console_usage_limit_closes_the_slot_for_an_hour(
+    credit: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Anthropic reports a console usage limit as a plain 400, already on the
+    # free token count.
+    sent = []
+
+    async def send(
+        client: httpx.AsyncClient, request: httpx.Request, **kwargs: Any
+    ) -> httpx.Response:
+        sent.append(request.url.path)
+        return httpx.Response(
+            400,
+            request=request,
+            json={
+                "type": "error",
+                "error": {
+                    "type": "invalid_request_error",
+                    "message": "You have reached your specified API usage limits. "
+                    "You will regain access on 2099-01-01 at 00:00 UTC.",
+                },
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    before = time.time()
+    with scoped_client("owner", db_path=credit):
+        for _ in range(2):
+            with pytest.raises(AnthropicCreditUnavailableError):
+                await complete_request(_request(), HAIKU, byok=False, timeout_seconds=5)
+    assert sent == ["/v1/messages/count_tokens"]
+    with connect(credit) as conn:
+        until = conn.execute(
+            "SELECT disabled_until FROM anthropic_credit_state WHERE slot='operator'"
+        ).fetchone()[0]
+    assert before < until <= before + 3660
 
 
 async def test_real_sdk_exhaustion_has_no_retry_and_persists_operator_cooldown(

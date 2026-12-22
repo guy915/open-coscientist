@@ -22,6 +22,7 @@ from co_scientist.platform.llm.admission.spend import require_enabled
 from co_scientist.platform.llm.profile import HAIKU, model_profile
 from co_scientist.platform.llm.roles import current_call_policy
 
+_USAGE_LIMIT_HOLD_SECONDS = 3600.0
 _blocked: set[str] = set()
 _lock = threading.Lock()
 
@@ -89,9 +90,14 @@ def require_credit_available(path: str, *, dispatch: bool = False) -> CreditConf
     return config
 
 
-def mark_credit_exhausted(path: str) -> None:
+def mark_credit_exhausted(path: str, *, usage_limit: bool = False) -> None:
+    """Spent credit returns with the next grant; a usage limit is probed again
+    soon with the free token count, because the owner can lift it."""
+    until = credit_config().cycle_end
+    if usage_limit:
+        until = min(until, current_time() + _USAGE_LIMIT_HOLD_SECONDS)
     with transaction(path, durable=True) as conn:
-        disable_credit(conn, credit_config().cycle_end)
+        disable_credit(conn, until)
 
 
 def block_credit(path: str) -> None:

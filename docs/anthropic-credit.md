@@ -44,7 +44,10 @@ raise these ceilings or select another model through an SDK alias or fallback.
 The five-minute cache rules are in [Prompt caching](llm-caching.md).
 
 The native low-credit error, HTTP 402 or a provider billing error disables only
-the operator slot until the next reset. Do not retry it at that slot. Caller BYOK
+the operator slot until the next reset. Do not retry it at that slot.
+A Console usage limit (HTTP 400, "reached your specified API usage limits") closes
+the slot for one hour instead, because the owner can raise it at any time; the
+next free token count then probes it again. Caller BYOK
 errors cannot disable shared credit. Failed calls, missing priced usage and
 interrupted streams keep their full reservations across restart and reset.
 Settlement is atomic and idempotent. A settlement failure blocks further credit

@@ -985,7 +985,11 @@ async def test_native_claude_capacity_failover_keeps_low_effort(
     "cause", ["kill", "azure_kill", "expired", "total_spent", "provider_error"]
 )
 async def test_azure_terminal_guard_never_calls_a_later_provider(
-    path: str, providers: str, monkeypatch: pytest.MonkeyPatch, cause: str
+    path: str,
+    providers: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    cause: str,
 ) -> None:
     from co_scientist.core.config import DEFAULT_MODEL
     from co_scientist.platform.llm.admission.service import scoped_client
@@ -1023,6 +1027,8 @@ async def test_azure_terminal_guard_never_calls_a_later_provider(
     ):
         await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
     assert len(sent) == int(cause == "provider_error")
+    logged = "Provider azure failed (last_provider_failed)" in caplog.text
+    assert logged == (cause in ("total_spent", "provider_error"))
 
 
 @pytest.mark.parametrize("slot", ["anthropic", "azure"])

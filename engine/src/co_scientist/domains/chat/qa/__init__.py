@@ -23,6 +23,7 @@ from co_scientist.domains.chat.repository import messages as store
 from co_scientist.domains.chat.repository.messages import NewMessage
 from co_scientist.platform.db import runs
 from co_scientist.platform.llm.attempts.retry import is_credential_rejected
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.platform.llm.llm_scope import budgeted_stream, stream_chunks
 from co_scientist.platform.llm.stream import ReasoningRetry, check_text_response
 from co_scientist.platform.llm.tools.transcript import ThinkingTranscript
@@ -426,7 +427,12 @@ def _handle_qa_stream_error(run_id: str, exc: Exception, question_id: int) -> st
     """Persist the emitted fallback on stream failures so chat history matches
     what the user saw.
     """
-    logger.error("Q&A stream error for run %s (%s)", run_id, type(exc).__name__)
+    logger.error(
+        "Q&A stream error for run %s (%s)",
+        run_id,
+        type(exc).__name__,
+        extra=diagnostic_extra("chat.answer_failed", error_type=type(exc).__name__),
+    )
     fallback = _qa_failure_text(exc)
     store.append_qa_reply(
         NewMessage(run_id=run_id, sender="system", content=fallback, kind="qa"),
