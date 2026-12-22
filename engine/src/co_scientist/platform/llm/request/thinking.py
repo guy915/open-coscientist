@@ -10,7 +10,13 @@ from co_scientist.core.constants import (
     THINKING_FLOOR_MAX_TOKENS,
 )
 from co_scientist.core.env_vars import parse_list_env
-from co_scientist.platform.llm.profile import ModelProfile, Thinking, is_free_route, model_profile
+from co_scientist.platform.llm.profile import (
+    MEDIUM_EFFORT_TEMPLATE,
+    ModelProfile,
+    Thinking,
+    is_free_route,
+    model_profile,
+)
 from co_scientist.platform.llm.request.anthropic import haiku_thinking, output_limit
 from co_scientist.platform.llm.request.cache import HAIKU
 from co_scientist.platform.llm.roles import current_call_policy
@@ -186,6 +192,8 @@ def _gateway_body(lowered: str, profile: ModelProfile, enabled: bool) -> dict[st
             reasoning["max_tokens"] = cap
         else:
             reasoning["effort"] = wire_effort(lowered)
+        if profile.medium_effort_flag and reasoning.get("effort") == "medium":
+            body["chat_template_kwargs"] = dict(MEDIUM_EFFORT_TEMPLATE)
     body["reasoning"] = reasoning
     return body
 

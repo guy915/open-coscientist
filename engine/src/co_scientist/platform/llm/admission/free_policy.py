@@ -16,7 +16,11 @@ import litellm
 
 from co_scientist.core._context import _bind_contextvar
 from co_scientist.core.exceptions import FreeModelEligibilityError
-from co_scientist.platform.llm.profile import is_free_route, model_profile
+from co_scientist.platform.llm.profile import (
+    MEDIUM_EFFORT_TEMPLATE,
+    is_free_route,
+    model_profile,
+)
 
 _byok_api_key: ContextVar[str | None] = ContextVar("byok_api_key", default=None)
 _byok_keys_by_model: ContextVar[Mapping[str, str]] = ContextVar(
@@ -69,7 +73,7 @@ _REQUEST_FIELDS = {
     "stream",
     "stream_options",
 }
-_BODY_FIELDS = {"provider", "models", "reasoning"}
+_BODY_FIELDS = {"provider", "models", "reasoning", "chat_template_kwargs"}
 _zero_cost_only: ContextVar[bool] = ContextVar("zero_cost_only", default=False)
 
 
@@ -222,6 +226,8 @@ def _request_body(args: dict[str, Any]) -> dict[str, Any]:
     body = args.get("extra_body", {})
     if not isinstance(body, dict) or body.keys() - _BODY_FIELDS:
         raise FreeModelEligibilityError("zero-cost request contains plugins or unqualified routing")
+    if body.get("chat_template_kwargs", MEDIUM_EFFORT_TEMPLATE) != MEDIUM_EFFORT_TEMPLATE:
+        raise FreeModelEligibilityError("zero-cost request contains unqualified template options")
     _verify_messages(args.get("messages", []))
     _verify_tools(args.get("tools", []))
     return body

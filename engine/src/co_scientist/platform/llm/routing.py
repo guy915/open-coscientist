@@ -646,13 +646,19 @@ def _provider_quota(error: Exception) -> bool:
     return getattr(error, "status_code", None) in (401, 402, 403, 429)
 
 
+# Its only free host rate-limits most calls, so a run that stored it moves on.
+_RETIRED_ROUTES = frozenset({"openrouter/z-ai/glm-5.3:free"})
+
+
 def _model(slot: Slot, original: str) -> str:
     from co_scientist.core.config import DEFAULT_MODEL
 
     if slot == "openrouter":
         return (
             original
-            if original.startswith("openrouter/") and is_free_route(original)
+            if original.startswith("openrouter/")
+            and is_free_route(original)
+            and original not in _RETIRED_ROUTES
             else DEFAULT_MODEL
         )
     if slot == "anthropic":

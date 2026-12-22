@@ -57,8 +57,7 @@ and [DEPLOYMENT.md](DEPLOYMENT.md) for authenticated hosting.
 
 ## Model and retrieval configuration
 
-The default free routes are `openrouter/z-ai/glm-5.3:free` for research and
-`openrouter/nvidia/nemotron-3.5-super-vl:free` for chat, with
+The default free route is `openrouter/nvidia/nemotron-3.5-super-vl:free` with
 `OPENROUTER_API_KEY`. Operator Express calls use free OpenRouter, then the direct
 subscriber API credit, then Azure. Standard and higher tiers require BYOK.
 See [credit setup](azure-setup.md). Inspect `/status` for retrieval availability.
