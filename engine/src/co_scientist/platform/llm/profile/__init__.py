@@ -170,7 +170,7 @@ ROUTES: Final[dict[str, Facts]] = {
     "openrouter/minimax/minimax-m2.7:free": _gateway(_FREE),
     "openrouter/dots-studio/dots-3-note-preview:free": _gateway(_FREE),
     "openrouter/nvidia/nemotron-3.5-lightning:free": _gateway(_FREE),
-    # The default free route. Reasoning is always on, at low, high or max.
+    # The default free route for research. Reasoning is always on, at low, high or max.
     # OpenRouter moves a failed call to Nemotron, so the schema rides in the
     # prompt and the context is the smaller of the two.
     "openrouter/z-ai/glm-5.3:free": {
@@ -179,13 +179,13 @@ ROUTES: Final[dict[str, Facts]] = {
         "chat_effort": "high",
         "context_length": 1_000_000,
     },
-    # The earlier default and the fallback above. Its only host is Nvidia, so
-    # the schema rides in the prompt as on the other Nemotron routes. Context is
-    # 1,000,000 tokens on the free host.
+    # The default free route for chat, and the research fallback above. Its only
+    # host is Nvidia, so the schema rides in the prompt as on the other Nemotron
+    # routes. Context is 1,000,000 tokens on the free host.
     "openrouter/nvidia/nemotron-3.5-super-vl:free": {
-        **_gateway(_FREE),
+        **_gateway(_FREE, fallbacks=("z-ai/glm-5.3:free",)),
         "json_object": False,
-        "chat_effort": "high",
+        "chat_effort": "medium",
         "context_length": 1_000_000,
     },
     # Earlier defaults. Runs that stored them move to Nemotron 3.5 Super VL.

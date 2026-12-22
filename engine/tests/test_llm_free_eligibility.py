@@ -667,7 +667,7 @@ def test_default_free_route_falls_back_to_nemotron_and_has_a_1m_context() -> Non
     assert profile.json_schema is False
 
 
-def test_default_free_route_reasons_high_in_chat_and_max_in_the_workflow() -> None:
+def test_default_research_route_reasons_high_in_chat_and_max_in_the_workflow() -> None:
     from co_scientist.core.config import DEFAULT_MODEL
     from co_scientist.platform.llm.request.thinking import deepseek_thinking_extra_body
     from co_scientist.platform.llm.roles import scoped_call_policy
@@ -681,6 +681,22 @@ def test_default_free_route_reasons_high_in_chat_and_max_in_the_workflow() -> No
     assert effort("interview") == "high"
     assert effort("chat") == "high"
     assert effort("generation") == "max"
+
+
+def test_chat_defaults_to_nemotron_at_medium_effort_with_glm_behind_it() -> None:
+    from co_scientist.core.config import CHAT_MODEL, DEFAULT_MODEL, Settings
+    from co_scientist.platform.llm.profile import is_free_route
+    from co_scientist.platform.llm.request.thinking import deepseek_thinking_extra_body
+    from co_scientist.platform.llm.roles import scoped_call_policy
+
+    assert CHAT_MODEL != DEFAULT_MODEL
+    assert is_free_route(CHAT_MODEL)
+    assert Settings.model_fields["chat_model_name"].default == CHAT_MODEL
+    for role in ("interview", "chat"):
+        with scoped_call_policy(role):
+            body = deepseek_thinking_extra_body(CHAT_MODEL)
+        assert body["reasoning"]["effort"] == "medium"
+        assert body["models"] == [DEFAULT_MODEL.removeprefix("openrouter/")]
 
 
 async def test_expired_trial_without_a_verified_declared_fallback_still_fails_closed(
