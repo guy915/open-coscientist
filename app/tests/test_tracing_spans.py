@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+import contextlib
+from collections.abc import AsyncIterator, Iterator
 from typing import Any, cast
 
 import pytest
@@ -135,3 +136,27 @@ def test_the_api_wraps_every_middleware_in_the_request_span() -> None:
     from co_scientist.main import app
 
     assert cast(object, app.user_middleware[0].cls) is TracingMiddleware
+
+
+def test_fastapi_adds_no_exporter_beside_the_private_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Its own exporters would send URLs and exception text past the privacy
+    # projection.
+    from co_scientist.main import app
+    from fastapi.telemetry import _runtime
+
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
+    configured: list[object] = []
+    added: list[object] = []
+    monkeypatch.setattr(_runtime, "_configured", configured)
+    monkeypatch.setattr(trace, "set_tracer_provider", added.append)
+
+    @contextlib.asynccontextmanager
+    async def no_startup_work(_: FastAPI) -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(app.router, "lifespan_context", no_startup_work)
+    with TestClient(app):
+        pass
+
+    assert configured == []
+    assert added == []

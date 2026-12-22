@@ -296,6 +296,9 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
+    # FastAPI would otherwise export its own traces, metrics and logs to the
+    # OTLP endpoint, past the privacy projection in platform.telemetry.tracing.
+    telemetry={"auto_configure": False},
 )
 
 
