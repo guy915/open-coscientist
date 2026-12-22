@@ -355,7 +355,7 @@ async def test_real_sdk_order_and_refusal_falls_back_for_only_that_call(
     assert sent[2][1]["model"] == "azure-deployment"
     assert "extra_body" not in sent[2][1]
     with connect(path) as conn:
-        assert conn.execute("SELECT slot FROM llm_routes").fetchone()[0] == "anthropic"
+        assert conn.execute("SELECT slot FROM llm_routes").fetchone()[0] == "openrouter"
         assert conn.execute("SELECT SUM(charged_microusd) FROM anthropic_credit").fetchone()[0] == 4
         assert conn.execute("SELECT SUM(charged_microeur) FROM llm_spend").fetchone()[0] == 4
         assert [
@@ -373,6 +373,8 @@ async def test_real_sdk_order_and_refusal_falls_back_for_only_that_call(
             ("none", "openrouter"),
             ("openrouter", "anthropic"),
             ("anthropic", "azure"),
+            # The second call also had to leave the still blocked free route.
+            ("openrouter", "anthropic"),
         ]
 
 

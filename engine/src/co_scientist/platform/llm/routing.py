@@ -237,6 +237,36 @@ def _visible_delta(chunk: Any) -> bool:
     return False
 
 
+def _record_provider_switch(
+    path: str,
+    scope: RoutingScope,
+    previous: Slot,
+    selected: Slot,
+    reason: str,
+    role: str,
+    *,
+    sticky: bool,
+) -> None:
+    if selected == "openrouter":
+        reason = "free_route_back"
+    if scope.run_id is not None:
+        record_switch(path, scope.run_id, previous, selected, reason, role, sticky=sticky)
+    logger.info(
+        "Model provider switch from=%s to=%s reason=%s role=%s",
+        previous,
+        selected,
+        reason,
+        role,
+        extra=diagnostic_extra(
+            "llm.provider_switch",
+            from_slot=previous,
+            to_slot=selected,
+            reason=reason,
+            role=role,
+        ),
+    )
+
+
 class _InterviewRoutedStream:
     def __init__(
         self,
@@ -312,29 +342,14 @@ class _InterviewRoutedStream:
 
     def _switch(self, selected: Slot) -> None:
         if self._previous is not None and selected != self._previous:
-            if self._scope.run_id is not None:
-                record_switch(
-                    self._path,
-                    self._scope.run_id,
-                    self._previous,
-                    selected,
-                    self._reason,
-                    self._role,
-                    sticky=self._sticky,
-                )
-            logger.info(
-                "Model provider switch from=%s to=%s reason=%s role=%s",
+            _record_provider_switch(
+                self._path,
+                self._scope,
                 self._previous,
                 selected,
                 self._reason,
                 self._role,
-                extra=diagnostic_extra(
-                    "llm.provider_switch",
-                    from_slot=self._previous,
-                    to_slot=selected,
-                    reason=self._reason,
-                    role=self._role,
-                ),
+                sticky=self._sticky,
             )
 
     def _failure(self, slot: Slot, model: str, error: Exception) -> tuple[str, bool] | None:
@@ -562,6 +577,40 @@ async def _buffer(response: Any, refused: Callable[[Any], bool]) -> tuple[Any, b
     return _BufferedStream(chunks), declined, limited
 
 
+# A free route that is down would cost every call a full timeout. After this
+# many failures in a row it is paused, and the next call after the pause tries
+# it again: one more failure pauses it again.
+_FREE_FAILURES_BEFORE_PAUSE: Final[int] = 3
+_FREE_PAUSE_SECONDS: Final[float] = 600.0
+# Failures in a row, per database. A restart forgets them.
+_free_failures: dict[str, int] = {}
+
+
+def _note_answer(path: str, slot: Slot, args: dict[str, Any]) -> None:
+    """An answer from the free route ends its run of failures. A stream has
+    not answered yet when it opens."""
+    if slot == "openrouter" and not args.get("stream"):
+        _free_failures.pop(path, None)
+
+
+def _pause_free_route(path: str, model: str, error: Exception) -> float | None:
+    """Count a free route failure and return when a pause it caused ends."""
+    from co_scientist.platform.db import current_time
+
+    status = getattr(error, "status_code", None)
+    # A rejected request says nothing about whether the route is up.
+    if isinstance(status, int) and 400 <= status < 500 and status != 408:
+        return None
+    _free_failures[path] = _free_failures.get(path, 0) + 1
+    if _free_failures[path] < _FREE_FAILURES_BEFORE_PAUSE:
+        return None
+    # With no other provider, a pause would only fail calls that might succeed.
+    if all(slot == "openrouter" for slot in available_slots(path).slots):
+        return None
+    until = current_time() + _FREE_PAUSE_SECONDS
+    return exhaust_free_routes(path, until, reason="free_route_down", model=model)
+
+
 # A rate limit with no reset hint is taken as per-minute; a catalog that
 # could not be read is retried soon. Only a daily cap, a spent or rejected
 # key, or an ineligible route blocks the free route to the end of the UTC day.
@@ -590,11 +639,13 @@ def _free_route_block_until(error: Exception) -> float | None:
 
 def _note_failure(path: str, slot: Slot, model: str, error: Exception, reason: str) -> None:
     """Block the free route when it failed, and log why the call moves on."""
-    blocked = (
-        exhaust_free_routes(path, _free_route_block_until(error), reason=reason, model=model)
-        if slot == "openrouter" and reason in ("free_route_unavailable", "provider_quota")
-        else None
-    )
+    blocked = None
+    if slot == "openrouter" and reason in ("free_route_unavailable", "provider_quota"):
+        blocked = exhaust_free_routes(
+            path, _free_route_block_until(error), reason=reason, model=model
+        )
+    elif slot == "openrouter" and reason == "free_route_error":
+        blocked = _pause_free_route(path, model, error)
     log_provider_failure(slot=slot, model=model, error=error, reason=reason, blocked_until=blocked)
 
 
@@ -678,9 +729,11 @@ def _choices(scope: RoutingScope, path: str) -> tuple[Slot, ...]:
     if route is None:
         raise ProviderAdmissionError(UNAVAILABLE)
     choices = tuple(slot for slot in choices if slot != "azure" or route.azure_allowed)
-    # A run keeps its admitted provider until that provider is unavailable.
-    if route.slot in choices:
-        choices = choices[choices.index(route.slot) :]
+    # A run stays on the paid provider it moved to, and returns to the free
+    # route whenever that is available: a failed free call moves only itself.
+    if route.slot != "openrouter" and route.slot in choices:
+        free = tuple(slot for slot in choices if slot == "openrouter")
+        choices = free + choices[choices.index(route.slot) :]
     return choices
 
 
@@ -760,29 +813,14 @@ async def routed_completion(
         previous = route.slot if route else None
     for slot in choices:
         if previous is not None and slot != previous:
-            if scope.run_id is not None:
-                record_switch(
-                    path,
-                    scope.run_id,
-                    previous,
-                    slot,
-                    reason,
-                    current_call_policy().role,
-                    sticky=sticky,
-                )
-            logger.info(
-                "Model provider switch from=%s to=%s reason=%s role=%s",
+            _record_provider_switch(
+                path,
+                scope,
                 previous,
                 slot,
                 reason,
                 current_call_policy().role,
-                extra=diagnostic_extra(
-                    "llm.provider_switch",
-                    from_slot=previous,
-                    to_slot=slot,
-                    reason=reason,
-                    role=current_call_policy().role,
-                ),
+                sticky=sticky,
             )
         args = prepare(request, _model(slot, original))
         try:
@@ -810,6 +848,7 @@ async def routed_completion(
                 previous, reason, sticky = slot, "refusal" if declined else "output_cap", False
                 _note_declined(slot, str(args["model"]), reason)
                 continue
+            _note_answer(path, slot, args)
             return response
         except (AnthropicCreditUnavailableError, OpenRouterCapacityError) as error:
             # Luna's long-context tier starts far higher; later calls return to Haiku.
