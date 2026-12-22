@@ -172,9 +172,9 @@ These rules keep cost bounded; a change that breaks one multiplies spend.
   routing policy (price ceiling, upstream order, at most 3 fallbacks); role
   effort is in `roles.py` (override with `LLM_EFFORT_<ROLE>`). Never append paid
   fallbacks under a free route.
-- **Defaults and routing.** `core/config.py::DEFAULT_MODEL` (worker and
-  supervisor) and `CHAT_MODEL` (chat and semantic safety) are zero-priced
-  OpenRouter routes with free fallbacks. Operator-funded Express runs try free OpenRouter, then Anthropic
+- **Defaults and routing.** `core/config.py::DEFAULT_MODEL` is a zero-priced
+  OpenRouter route with free fallbacks for worker, supervisor, chat and semantic
+  safety. Operator-funded Express runs try free OpenRouter, then Anthropic
   Haiku within its monthly credit, then Azure within the euro budget, then fail
   with "No model is available right now" (`routing.py`, `admission/`,
   [docs/azure-setup.md](../docs/azure-setup.md)). BYOK runs (a user's own
