@@ -173,7 +173,8 @@ def record_switch(
     with transaction(path, durable=selected == "azure") as conn:
         if not conn.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone():
             raise ProviderAdmissionError(UNAVAILABLE)
-        if sticky:
+        # A failure on the free route never moves the run off it.
+        if sticky and previous != "openrouter":
             conn.execute("UPDATE llm_routes SET slot=? WHERE run_id=?", (selected, run_id))
         _provenance(conn, run_id, previous, selected, reason, role)
 

@@ -177,7 +177,11 @@ These rules keep cost bounded; a change that breaks one multiplies spend.
   safety. Operator-funded Express runs try free OpenRouter, then Anthropic
   Haiku within its monthly credit, then Azure within the euro budget, then fail
   with "No model is available right now" (`routing.py`, `admission/`,
-  [docs/azure-setup.md](../docs/azure-setup.md)). BYOK runs (a user's own
+  [docs/azure-setup.md](../docs/azure-setup.md)). A failed or timed-out free
+  call moves only that call on; a run stays on a paid provider only after
+  another paid one ran out. Three free failures in a row pause the free route
+  for ten minutes, unless it is the only provider. A rate limit or daily cap
+  blocks it until its reset. BYOK runs (a user's own
   provider key) skip operator routing. `COSCIENTIST_REQUIRE_FREE_MODELS` allows
   free routes only; `LLM_ENABLED=false` stops dispatch.
 - `process_mode.py` answers "offline?" and "credential available?"; only
