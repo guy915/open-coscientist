@@ -293,3 +293,16 @@ def test_health_degrades_at_200_when_disk_is_low(
     data = res.json()
     assert data["status"] == "degraded"
     assert data["checks"]["disk"]["ok"] is False
+
+
+def test_health_degrades_before_the_store_limit_stops_writes(
+    isolated_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from co_scientist.platform.db.storage_admission import store_bytes
+
+    with db.connect(isolated_db) as conn:
+        stored = store_bytes(conn)
+    monkeypatch.setattr(settings, "anonymous_store_max_bytes", stored * 3)
+    assert diagnostics.check_disk(isolated_db).ok
+    monkeypatch.setattr(settings, "anonymous_store_max_bytes", stored * 3 // 2)
+    assert not diagnostics.check_disk(isolated_db).ok

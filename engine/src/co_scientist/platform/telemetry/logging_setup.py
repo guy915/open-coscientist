@@ -78,6 +78,7 @@ _DIAGNOSTIC_EVENTS = frozenset(
         "supervisor.fallback",
         "safety.assessment_failed",
         "safety.withheld",
+        "storage.admission_refused",
     }
 )
 

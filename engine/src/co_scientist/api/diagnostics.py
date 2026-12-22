@@ -13,6 +13,7 @@ from co_scientist.orchestration.engine_adapter import engine_importable
 from co_scientist.orchestration.repository.tasks import queue_health_snapshot
 from co_scientist.platform import db
 from co_scientist.platform.db import default_db_path
+from co_scientist.platform.db.storage_admission import store_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,8 @@ def check_disk(
     min_free_bytes: int | None = None,
 ) -> HealthCheck:
     """Disk pressure degrades health: restarting frees no space and would
-    interrupt still-usable reads.
+    interrupt still-usable reads. The store's own size limit counts too, since
+    visitor writes stop there however much disk is free.
     """
     threshold = (
         settings.health_check_min_free_disk_bytes if min_free_bytes is None else min_free_bytes
@@ -92,6 +94,8 @@ def check_disk(
     directory = os.path.dirname(os.path.abspath(target)) or "."
     try:
         free = shutil.disk_usage(directory).free
+        with db.connect(db_path) as conn:
+            stored = store_bytes(conn)
     except Exception as exc:
         logger.error("Disk health check failed: %s", exc)
         return HealthCheck(ok=False, detail=f"{type(exc).__name__}: {exc}")
@@ -100,6 +104,9 @@ def check_disk(
             ok=False,
             detail=f"{free} bytes free on {directory} (floor {threshold})",
         )
+    limit = settings.anonymous_store_max_bytes
+    if stored >= limit * settings.health_check_max_store_fraction:
+        return HealthCheck(ok=False, detail=f"database holds {stored} of {limit} bytes allowed")
     return HealthCheck(ok=True)
 
 

@@ -10,7 +10,7 @@ from co_scientist.platform import db
 from co_scientist.platform.db.models import RunRow
 from fastapi.testclient import TestClient
 
-from tests._client import create_run, make_client
+from tests._client import create_run, make_client, make_operator_client
 
 
 def _limit(monkeypatch: pytest.MonkeyPatch, name: str, value: int) -> None:
@@ -296,3 +296,37 @@ def test_example_copy_charges_stored_bytes_before_commit(
             ).fetchone()[0]
             == 0
         )
+
+
+def test_refused_writes_tell_the_reader_which_limit_was_reached(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = make_client()
+    with monkeypatch.context() as patch:
+        _limit(patch, "anonymous_store_max_bytes", 1)
+        full = create_run(client, "Study folding")
+    _limit(monkeypatch, "anonymous_write_client_requests_per_day", 1)
+    assert create_run(client, "Study folding").status_code == 200
+    daily = create_run(client, "Study catalysts")
+    assert full.status_code == daily.status_code == 429
+    assert "storage is full" in full.json()["detail"]
+    assert "limit for new messages today" in daily.json()["detail"]
+    refusals = [r for r in caplog.records if r.name == "co_scientist.api.request_limits"]
+    assert [r.levelname for r in refusals] == ["ERROR", "WARNING"]
+
+
+def test_full_store_still_lets_the_operator_drain_for_a_deploy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from co_scientist.core import inflight
+
+    calls: list[bool] = []
+
+    def status(*, begin: bool) -> dict[str, bool]:
+        calls.append(begin)
+        return {"ready": True}
+
+    monkeypatch.setattr(inflight, "quiesce_status", status)
+    _limit(monkeypatch, "anonymous_store_max_bytes", 1)
+    assert make_operator_client().post("/api/deployment/quiesce").status_code == 200
+    assert calls == [True]

@@ -38,7 +38,10 @@ class Settings(BaseSettings):
     anonymous_write_global_bytes_per_day: int = Field(default=256 * 1024 * 1024, ge=1)
     anonymous_write_client_bytes_per_day: int = Field(default=32 * 1024 * 1024, ge=1)
     anonymous_write_host_bytes_per_day: int = Field(default=64 * 1024 * 1024, ge=1)
-    anonymous_store_max_bytes: int = Field(default=512 * 1024 * 1024, ge=1)
+    # Reaching this refuses every visitor write. Production keeps completed
+    # runs forever, so it needs years of headroom; the daily limits above and
+    # the free-disk check bound abuse sooner.
+    anonymous_store_max_bytes: int = Field(default=20 * 1024 * 1024 * 1024, ge=1)
     staged_document_global_bytes: int = Field(default=200 * 1024 * 1024, ge=1)
     staged_document_client_bytes: int = Field(default=25 * 1024 * 1024, ge=1)
     staged_document_host_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
@@ -111,6 +114,8 @@ class Settings(BaseSettings):
     # Low disk degrades rather than fails liveness: killing the container frees
     # no space.
     health_check_min_free_disk_bytes: int = 100 * 1024 * 1024
+    # Warn at this share of anonymous_store_max_bytes, long before writes stop.
+    health_check_max_store_fraction: float = Field(default=0.5, gt=0, le=1)
 
     byok_encryption_key: str = ""
     # Error tracking is off unless a DSN is set; see docs/MONITORING.md.
