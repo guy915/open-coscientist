@@ -77,7 +77,8 @@ corpora across each named scope. Admission history expires with retention.
 
 ## Models and safety
 
-The default role model is `openrouter/nvidia/nemotron-3.5-super-vl:free`. An unset
+The default role model is `openrouter/z-ai/glm-5.3:free`, with
+`nvidia/nemotron-3.5-super-vl:free` as its OpenRouter fallback. An unset
 claim verifier inherits the worker model; empty chat/supervisor overrides
 fall back to `MODEL_NAME`. See [LLM roles](llm-roles.md). Safety hard blocks
 remain active regardless of semantic assessment settings.

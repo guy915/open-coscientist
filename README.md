@@ -67,9 +67,9 @@ so a run survives restarts and resumes where it stopped.
 ## Honest limits
 
 - **Free model routes.** The hosted service runs on free OpenRouter routes:
-  Ling 3.1 Flash, with free Nemotron fallbacks. They are slower and weaker
-  than frontier models, their zero price is the provider's decision and can
-  end, and results depend heavily on the model.
+  GLM 5.3, with a free Nemotron fallback. They are slower and weaker than
+  frontier models, their zero price is the provider's decision and can end,
+  and results depend heavily on the model.
 - **Capacity.** Without your own key, each browser gets 11 free credits a day
   by default (Express 2, Standard 3, Extended 5, Ultra 7),
   behind per-network and global daily caps. The free routes
