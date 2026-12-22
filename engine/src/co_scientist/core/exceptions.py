@@ -132,4 +132,8 @@ class ContinuationAdmissionError(CoScientistError):
 
 
 class StorageAdmissionError(CoScientistError):
-    pass
+    """``service_wide`` marks a limit that refuses every visitor, not one."""
+
+    def __init__(self, reason: str, *, service_wide: bool = False) -> None:
+        self.service_wide = service_wide
+        super().__init__(reason)

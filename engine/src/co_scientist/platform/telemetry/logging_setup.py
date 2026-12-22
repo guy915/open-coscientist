@@ -58,6 +58,7 @@ _DIAGNOSTIC_EVENTS = frozenset(
         "retrieval.search_failed",
         "llm.not_retried",
         "task.rejected",
+        "storage.admission_refused",
     }
 )
 
