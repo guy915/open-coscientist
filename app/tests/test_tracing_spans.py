@@ -145,8 +145,9 @@ def test_fastapi_adds_no_exporter_beside_the_private_one(monkeypatch: pytest.Mon
     from fastapi.telemetry import _runtime
 
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
-    monkeypatch.setattr(_runtime, "_configured", configured := [])
+    configured: list[object] = []
     added: list[object] = []
+    monkeypatch.setattr(_runtime, "_configured", configured)
     monkeypatch.setattr(trace, "set_tracer_provider", added.append)
 
     @contextlib.asynccontextmanager
