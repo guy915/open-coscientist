@@ -697,6 +697,19 @@ def test_chat_defaults_to_nemotron_at_medium_effort_with_glm_behind_it() -> None
             body = deepseek_thinking_extra_body(CHAT_MODEL)
         assert body["reasoning"]["effort"] == "medium"
         assert body["models"] == [DEFAULT_MODEL.removeprefix("openrouter/")]
+        assert body["chat_template_kwargs"] == {"enable_thinking": True, "medium_effort": True}
+    with scoped_call_policy("generation"):
+        assert "chat_template_kwargs" not in deepseek_thinking_extra_body(CHAT_MODEL)
+
+
+def test_free_admission_accepts_only_the_medium_effort_template() -> None:
+    from co_scientist.platform.llm.admission.free_policy import _request_body
+    from co_scientist.platform.llm.profile import MEDIUM_EFFORT_TEMPLATE
+
+    body = {"chat_template_kwargs": dict(MEDIUM_EFFORT_TEMPLATE)}
+    assert _request_body({"extra_body": body}) == body
+    with pytest.raises(FreeModelEligibilityError):
+        _request_body({"extra_body": {"chat_template_kwargs": {"tools": []}}})
 
 
 async def test_expired_trial_without_a_verified_declared_fallback_still_fails_closed(

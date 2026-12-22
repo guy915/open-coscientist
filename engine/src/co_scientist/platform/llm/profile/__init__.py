@@ -66,6 +66,7 @@ class ModelProfile:
     supported_efforts: tuple[str, ...] | None = None
     context_length: int | None = None
     tool_calling: bool | None = None
+    medium_effort_flag: bool = False
 
 
 class Facts(TypedDict, total=False):
@@ -87,6 +88,7 @@ class Facts(TypedDict, total=False):
     version: str | None
     supported_efforts: tuple[str, ...] | None
     context_length: int | None
+    medium_effort_flag: bool
 
 
 @dataclass(frozen=True)
@@ -98,6 +100,10 @@ class Family:
     def matches(self, name: str) -> bool:
         return name.startswith(self.prefix) and self.contains in name
 
+
+# NVIDIA's host takes medium effort only as these chat template flags, which
+# OpenRouter passes through; ``reasoning.effort`` alone leaves it at full.
+MEDIUM_EFFORT_TEMPLATE: Final[dict[str, bool]] = {"enable_thinking": True, "medium_effort": True}
 
 # Static zero-token rates do not establish live availability or all charges.
 _FREE: Final = ModelPrice(0.0, 0.0)
@@ -186,6 +192,7 @@ ROUTES: Final[dict[str, Facts]] = {
         **_gateway(_FREE, fallbacks=("z-ai/glm-5.3:free",)),
         "json_object": False,
         "chat_effort": "medium",
+        "medium_effort_flag": True,
         "context_length": 1_000_000,
     },
     # Earlier defaults. Runs that stored them move to Nemotron 3.5 Super VL.
