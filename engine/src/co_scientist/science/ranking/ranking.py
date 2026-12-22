@@ -7,6 +7,7 @@ from co_scientist.core.constants import (
 )
 from co_scientist.domains.research_state.models import BLOCKING_REVIEW_DISPOSITIONS, Hypothesis
 from co_scientist.domains.research_state.state import WorkflowState
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.science.ranking.operations import (
     RankingPromptContext,
     apply_ranking_matchup,
@@ -164,6 +165,7 @@ async def ranking_node(state: WorkflowState) -> dict[str, Any]:
             len(eligible),
             len(hypotheses),
             _unrankable_reasons(hypotheses),
+            extra=diagnostic_extra("ranking.skipped"),
         )
         return {"hypotheses": hypotheses}
 

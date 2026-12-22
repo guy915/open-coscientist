@@ -11,6 +11,7 @@ from typing import Any
 from co_scientist.core.constants import DEFAULT_MAX_TOKENS, HIGH_TEMPERATURE
 from co_scientist.core.exceptions import TASK_CONTROL_FLOW_ERRORS
 from co_scientist.platform.llm import CompletionSpec, call_llm_json
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +164,7 @@ async def _judge_batch(
             "Semantic relevance batch scoring failed for %s candidates: %s",
             len(pool_ids),
             exc,
+            extra=diagnostic_extra("retrieval.relevance_failed", error_type=type(exc).__name__),
         )
         return [(paper_id, 0.0, _FAILED_JUDGMENT_RATIONALE) for paper_id in pool_ids]
 

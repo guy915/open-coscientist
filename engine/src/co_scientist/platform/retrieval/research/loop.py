@@ -216,6 +216,7 @@ class _Session:
                 depth,
                 failed,
                 empty,
+                extra={"diagnostic_event": "retrieval.research_empty"},
             )
             return StopReason.NO_RESULTS
         next_budget = self.budget.descend()
@@ -270,7 +271,14 @@ class _Session:
             try:
                 record = await self._research_question(question, depth)
             except Exception as exc:
-                logger.warning("Research thread failed (%s)", type(exc).__name__)
+                logger.warning(
+                    "Research thread failed (%s)",
+                    type(exc).__name__,
+                    extra={
+                        "diagnostic_event": "retrieval.thread_failed",
+                        "diagnostic_fields": {"error_type": type(exc).__name__},
+                    },
+                )
                 record = ThreadRecord(
                     question=question,
                     depth=depth,

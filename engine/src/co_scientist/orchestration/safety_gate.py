@@ -12,6 +12,7 @@ from co_scientist.orchestration.repository import events as store_events
 from co_scientist.platform import db
 from co_scientist.platform.db import runs
 from co_scientist.platform.db.models import RunStatus, ScientificTask
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,7 @@ def _record_safety_decision(
             run_id,
             result.stage,
             result.reason,
+            extra=diagnostic_extra("safety.withheld", stage=result.stage),
         )
     else:
         logger.info(

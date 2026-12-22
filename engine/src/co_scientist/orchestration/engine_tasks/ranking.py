@@ -28,6 +28,7 @@ from co_scientist.platform import db
 from co_scientist.platform.db import runs
 from co_scientist.platform.db.models import _ACTIVE_RUN_STATUSES, ScientificTask
 from co_scientist.platform.llm import scoped_telemetry
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.science.prompts import PromptRunContext, RankingSide, get_ranking_prompt
 from co_scientist.science.ranking import RankingJudgement, RankingJudgingContext
 from co_scientist.science.review_summary import mature_review_summary
@@ -242,6 +243,7 @@ def _surviving_judgements(
                 "Ranking matchup %s failed and was dropped from its wave: %s",
                 offset,
                 result,
+                extra=diagnostic_extra("ranking.matchup_failed", error_type=type(result).__name__),
             )
             continue
         pairs.append(wave[offset])

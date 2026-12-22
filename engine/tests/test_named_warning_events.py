@@ -81,6 +81,16 @@ def test_an_unnamed_event_exports_no_fields() -> None:
             {"task_type": "engine.node.research_overview", "error_type": "ProviderAdmissionError"},
             'task_type="engine.node.research_overview" error_type="ProviderAdmissionError"',
         ),
+        (
+            "llm.response_declined",
+            {"slot": "anthropic", "reason": "refusal", "role": "novelty"},
+            'slot="anthropic" reason="refusal" role="novelty"',
+        ),
+        (
+            "task.failed",
+            {"task_type": "engine.finalize", "error_type": "HTTPStatusError", "status": 400},
+            'task_type="engine.finalize" error_type="HTTPStatusError" status=400',
+        ),
     ],
 )
 def test_failure_events_export_their_error_class(

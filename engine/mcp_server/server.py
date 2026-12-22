@@ -1,9 +1,10 @@
 import asyncio
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from mcp_server.log_format import configure_json_logging, route_library_loggers
 
@@ -99,7 +100,7 @@ logger.debug(
 mcp = FastMCP("co-scientist-lit-review")
 
 # One tuple drives registration order and the root manifest to prevent drift.
-_MCP_TOOLS = (
+_MCP_TOOLS: tuple[tuple[Callable[..., Any], str], ...] = (
     (check_pubmed_available, "check_pubmed_available"),
     (search_pubmed, "search_pubmed"),
     (pubmed_search_with_fulltext, "pubmed_search_with_fulltext"),

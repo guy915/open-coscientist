@@ -12,6 +12,7 @@ from co_scientist.core.exceptions import (
     LLMContentFilteredError,
     LLMThinkingOnlyError,
 )
+from co_scientist.platform.llm.failure_log import diagnostic_extra
 from co_scientist.platform.llm.request.thinking import effective_thinking_enabled
 from co_scientist.platform.llm.values import CompletionSpec
 
@@ -192,7 +193,8 @@ def log_escalation(
     if escalated is BudgetEscalation.MINIMAL_REASONING_REQUIRED:
         logger.warning(
             "Provider rejected the requested reasoning configuration; retrying "
-            "with reasoning enabled at minimal effort and a raised budget"
+            "with reasoning enabled at minimal effort and a raised budget",
+            extra=diagnostic_extra("llm.budget_escalated", step=escalated.name),
         )
         return
     detail = (
@@ -204,11 +206,13 @@ def log_escalation(
         logger.warning(
             "LLM finished thinking without answering; retrying with %s",
             detail,
+            extra=diagnostic_extra("llm.budget_escalated", step=escalated.name),
         )
         return
     logger.warning(
         "LLM spent its whole token budget reasoning; retrying with %s",
         detail,
+        extra=diagnostic_extra("llm.budget_escalated", step=escalated.name),
     )
 
 

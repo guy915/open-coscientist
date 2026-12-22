@@ -80,7 +80,7 @@ def log_provider_failure(
     reason: str,
     blocked_until: float | None = None,
 ) -> None:
-    """One line per provider failure that moves a call to another provider."""
+    """One line per provider failure that moves a call on or ends it."""
     fields: dict[str, Any] = {
         "slot": slot,
         "model": model,
@@ -90,7 +90,7 @@ def log_provider_failure(
     if blocked_until is not None:
         fields["blocked_until"] = round(blocked_until)
     logger.warning(
-        "Provider %s failed (%s); trying the next provider",
+        "Provider %s failed (%s)",
         slot,
         reason,
         extra=diagnostic_extra("llm.provider_failure", **fields),

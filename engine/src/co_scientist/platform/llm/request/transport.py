@@ -40,6 +40,7 @@ from co_scientist.platform.llm.request.anthropic import (
     API_BASE,
     AnthropicSlotUnavailableError,
     is_credit_error,
+    is_usage_limit,
     require_prompt_fits,
 )
 from co_scientist.platform.llm.request.azure import LUNA, request_input_bound
@@ -107,7 +108,7 @@ class _CompletionStream:
             self._finish(error)
             if self._receipt is not None and self._receipt.credit and is_credit_error(error):
                 self._call.answered()
-                mark_credit_exhausted(self._receipt.db_path)
+                mark_credit_exhausted(self._receipt.db_path, usage_limit=is_usage_limit(error))
                 raise AnthropicSlotUnavailableError("No model is available right now") from error
             if self._byok and is_credit_error(error):
                 self._call.answered()
@@ -284,7 +285,7 @@ async def _input_tokens_bound(
         bound = await require_prompt_fits(completion_args, current_db_path())
     except BaseException as preflight_error:
         if is_credit_error(preflight_error):
-            mark_credit_exhausted(current_db_path())
+            mark_credit_exhausted(current_db_path(), usage_limit=is_usage_limit(preflight_error))
             raise AnthropicSlotUnavailableError(
                 "No model is available right now"
             ) from preflight_error
@@ -367,7 +368,7 @@ async def _complete_physical(
         end_request_span(span, None, exc)
         if receipt is not None and receipt.credit and is_credit_error(exc):
             call.answered()
-            mark_credit_exhausted(receipt.db_path)
+            mark_credit_exhausted(receipt.db_path, usage_limit=is_usage_limit(exc))
             raise AnthropicSlotUnavailableError("No model is available right now") from exc
         if byok and is_credit_error(exc):
             call.answered()

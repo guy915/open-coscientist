@@ -20,6 +20,8 @@ from co_scientist.platform.llm.admission.anthropic import require_credit_availab
 from co_scientist.platform.llm.request.cache import HAIKU
 from co_scientist.platform.llm.roles import ROLE_DEFAULTS, current_call_policy
 
+# Anthropic answers a console usage limit with a plain HTTP 400.
+USAGE_LIMIT_MARKER = "reached your specified api usage limits"
 API_BASE = "https://api.anthropic.com"
 INPUT_LIMIT = 100_000
 _SHORT_ROLES = frozenset(
@@ -115,9 +117,16 @@ def is_credit_error(error: BaseException) -> bool:
                 "credit balance is too low",
                 "insufficient credits",
                 "insufficient_quota",
+                USAGE_LIMIT_MARKER,
             )
         )
     )
+
+
+def is_usage_limit(error: BaseException) -> bool:
+    """The console limit can be raised at any time, whatever reset it names."""
+    response = getattr(error, "response", None)
+    return USAGE_LIMIT_MARKER in f"{error} {getattr(response, 'text', '')}".lower()
 
 
 async def require_prompt_fits(request: dict[str, Any], path: str) -> int:

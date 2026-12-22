@@ -25,8 +25,9 @@ _PREPRINT_FILTER = "SRC:PPR"
 # preprint source filter.
 _BIORXIV_FILTER = 'PUBLISHER:"bioRxiv"'
 
-# Idle keep-alive drops warrant a fresh transport attempt; HTTP error answers do
-# not.
+# Idle keep-alive drops and brief gateway errors (most fail within two seconds)
+# warrant a fresh attempt; other HTTP error answers do not.
+_RETRIED_STATUSES = frozenset((502, 503, 504))
 _TRANSPORT_RETRY_DELAYS_SECONDS = (0.5, 1.5)
 
 
@@ -75,11 +76,14 @@ async def _get_with_transport_retry(
                 response = await client.get(_EUROPEPMC_URL, params=params)
                 response.raise_for_status()
             return response
-        except httpx.TransportError:
-            if delay is None:
+        except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+            retried = not isinstance(exc, httpx.HTTPStatusError) or (
+                exc.response.status_code in _RETRIED_STATUSES
+            )
+            if delay is None or not retried:
                 raise
             logger.info(
-                "Europe PMC connection failed; retrying in %.1fs",
+                "Europe PMC request failed; retrying in %.1fs",
                 delay,
             )
             await asyncio.sleep(delay)

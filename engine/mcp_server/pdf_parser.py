@@ -44,8 +44,10 @@ def _extract_text_admitted(data: bytes, max_chars: int) -> str:
         return PDF_ERROR
     with tempfile.TemporaryFile() as output:
         try:
+            # -B: the worker's file-size limit would cut a large module's bytecode
+            # cache short, and every later import of it would fail.
             process = subprocess.Popen(
-                [sys.executable, "-m", "mcp_server.pdf_worker", str(max_chars)],
+                [sys.executable, "-B", "-m", "mcp_server.pdf_worker", str(max_chars)],
                 stdin=subprocess.PIPE,
                 stdout=output,
                 stderr=subprocess.DEVNULL,
