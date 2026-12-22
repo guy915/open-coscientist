@@ -7,7 +7,9 @@ from co_scientist.core.constants import (
     THINKING_FLOOR_MAX_TOKENS as THINKING_FLOOR_MAX_TOKENS,
 )
 
-DEFAULT_MODEL = "openrouter/nvidia/nemotron-3.5-super-vl:free"
+DEFAULT_MODEL = "openrouter/z-ai/glm-5.3:free"
+# Calls a person waits on use a faster free model than research does.
+CHAT_MODEL = "openrouter/nvidia/nemotron-3.5-super-vl:free"
 THINKING_FLOOR_TIMEOUT_SECONDS = float(THINKING_FLOOR_MAX_TOKENS) / 75.0
 
 
@@ -66,7 +68,7 @@ class Settings(BaseSettings):
     # defaults alone does not change production.
     model_name: str = DEFAULT_MODEL
     supervisor_model_name: str | None = DEFAULT_MODEL
-    chat_model_name: str | None = DEFAULT_MODEL
+    chat_model_name: str | None = CHAT_MODEL
     # LiteLLM and the engine consume provider environment variables, not this
     # Settings object.
 
@@ -86,8 +88,8 @@ class Settings(BaseSettings):
     # Deterministic safety hard blocks run first and cannot be overridden by
     # semantic assessment.
     semantic_safety_enabled: bool = True
-    # Safety stays on the worker tier rather than the strategic supervisor tier.
-    semantic_safety_model: str | None = DEFAULT_MODEL
+    # Safety checks what a person typed while they wait, so it uses the chat model.
+    semantic_safety_model: str | None = CHAT_MODEL
 
     log_capture_enabled: bool = True
     log_capture_level: str = "INFO"

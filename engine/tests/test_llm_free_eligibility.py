@@ -651,23 +651,23 @@ def test_default_model_is_a_declared_free_route_and_old_trial_moves_to_it() -> N
         "openrouter/inclusionai/ling-3.2-flash:free",
         "openrouter/thinkingmachines/inkling-2-small:free",
     ):
-        assert model_profile(old).fallbacks == (DEFAULT_MODEL.removeprefix("openrouter/"),)
+        assert model_profile(old).fallbacks == ("nvidia/nemotron-3.5-super-vl:free",)
 
 
-def test_default_free_route_is_the_only_openrouter_model_and_has_a_1m_context() -> None:
+def test_default_free_route_falls_back_to_nemotron_and_has_a_1m_context() -> None:
     from co_scientist.core.config import DEFAULT_MODEL
     from co_scientist.platform.llm.profile import model_profile
 
     profile = model_profile(DEFAULT_MODEL)
-    assert DEFAULT_MODEL == "openrouter/nvidia/nemotron-3.5-super-vl:free"
-    assert profile.fallbacks == ()
+    assert DEFAULT_MODEL == "openrouter/z-ai/glm-5.3:free"
+    assert profile.fallbacks == ("nvidia/nemotron-3.5-super-vl:free",)
     assert profile.context_length == 1_000_000
-    # The free host accepts no response_format, so the schema rides in the prompt.
+    # The fallback takes the same request, so the schema rides in the prompt.
     assert profile.json_object is False
     assert profile.json_schema is False
 
 
-def test_default_free_route_reasons_high_in_chat_and_max_in_the_workflow() -> None:
+def test_default_research_route_reasons_high_in_chat_and_max_in_the_workflow() -> None:
     from co_scientist.core.config import DEFAULT_MODEL
     from co_scientist.platform.llm.request.thinking import deepseek_thinking_extra_body
     from co_scientist.platform.llm.roles import scoped_call_policy
@@ -675,12 +675,28 @@ def test_default_free_route_reasons_high_in_chat_and_max_in_the_workflow() -> No
     def effort(role: str) -> str:
         with scoped_call_policy(role):  # type: ignore[arg-type]
             body = deepseek_thinking_extra_body(DEFAULT_MODEL)
-        assert "models" not in body
+        assert body["models"] == ["nvidia/nemotron-3.5-super-vl:free"]
         return str(body["reasoning"]["effort"])
 
     assert effort("interview") == "high"
     assert effort("chat") == "high"
     assert effort("generation") == "max"
+
+
+def test_chat_defaults_to_nemotron_at_medium_effort_with_glm_behind_it() -> None:
+    from co_scientist.core.config import CHAT_MODEL, DEFAULT_MODEL, Settings
+    from co_scientist.platform.llm.profile import is_free_route
+    from co_scientist.platform.llm.request.thinking import deepseek_thinking_extra_body
+    from co_scientist.platform.llm.roles import scoped_call_policy
+
+    assert CHAT_MODEL != DEFAULT_MODEL
+    assert is_free_route(CHAT_MODEL)
+    assert Settings.model_fields["chat_model_name"].default == CHAT_MODEL
+    for role in ("interview", "chat"):
+        with scoped_call_policy(role):
+            body = deepseek_thinking_extra_body(CHAT_MODEL)
+        assert body["reasoning"]["effort"] == "medium"
+        assert body["models"] == [DEFAULT_MODEL.removeprefix("openrouter/")]
 
 
 async def test_expired_trial_without_a_verified_declared_fallback_still_fails_closed(

@@ -77,9 +77,11 @@ corpora across each named scope. Admission history expires with retention.
 
 ## Models and safety
 
-The default role model is `openrouter/nvidia/nemotron-3.5-super-vl:free`. An unset
-claim verifier inherits the worker model; empty chat/supervisor overrides
-fall back to `MODEL_NAME`. See [LLM roles](llm-roles.md). Safety hard blocks
+The default worker and supervisor model is `openrouter/z-ai/glm-5.3:free`.
+Chat and semantic safety default to
+`openrouter/nvidia/nemotron-3.5-super-vl:free`, which answers sooner. Each is the
+other's OpenRouter fallback. An unset claim verifier inherits the worker model;
+empty chat/supervisor overrides fall back to `MODEL_NAME`. See [LLM roles](llm-roles.md). Safety hard blocks
 remain active regardless of semantic assessment settings.
 
 Free admission checks current OpenRouter prices before dispatch. If a declared
@@ -91,10 +93,10 @@ differ from the selected request model; completion telemetry records the latter.
 | --- | --- |
 | `MODEL_NAME` | `default role model` |
 | `SUPERVISOR_MODEL_NAME` | `default role model` |
-| `CHAT_MODEL_NAME` | `default role model` |
+| `CHAT_MODEL_NAME` | `default chat model` |
 | `ELO_K_FACTOR` | `24` |
 | `SEMANTIC_SAFETY_ENABLED` | `true` |
-| `SEMANTIC_SAFETY_MODEL` | `default role model` |
+| `SEMANTIC_SAFETY_MODEL` | `default chat model` |
 | `CLAIM_VERIFIER_MODEL` | `unset` |
 | `EVIDENCE_RESOLVER` | `live` |
 
