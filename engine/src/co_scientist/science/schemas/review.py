@@ -432,9 +432,8 @@ REFLECTION_SCHEMA: dict[str, Any] = {
     ),
 }
 
-# Bound both model-authored decomposition lists independently of the corpus.
+# Bound the model-authored decomposition list independently of the corpus.
 DEEP_VERIFICATION_MAX_SUB_ASSUMPTIONS = 5
-DEEP_VERIFICATION_MAX_DECONTEXTUALIZATIONS = 3
 
 DEEP_VERIFICATION_SCHEMA: dict[str, Any] = {
     "name": "deep_verification",
@@ -465,17 +464,6 @@ DEEP_VERIFICATION_SCHEMA: dict[str, Any] = {
                             "type": "string",
                             "enum": list(ASSUMPTION_SUPPORT_VALUES),
                         },
-                    }
-                ),
-            },
-            "decontextualizations": {
-                "type": "array",
-                "maxItems": DEEP_VERIFICATION_MAX_DECONTEXTUALIZATIONS,
-                "items": obj(
-                    {
-                        "context_bound_claim": {"type": "string"},
-                        "general_claim": {"type": "string"},
-                        "assessment": {"type": "string"},
                     }
                 ),
             },

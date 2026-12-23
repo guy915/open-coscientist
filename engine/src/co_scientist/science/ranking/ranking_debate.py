@@ -266,6 +266,24 @@ def _resolve_turn_winner(
     return winner, valid_output
 
 
+def _tallied_winner(votes: list[str], fallback: str) -> str:
+    if votes.count("a") == votes.count("b"):
+        return fallback
+    return "a" if votes.count("a") > votes.count("b") else "b"
+
+
+def _response_backing(
+    votes: list[str], responses: list[dict[str, Any]], winner: str
+) -> dict[str, Any]:
+    """The reasoning and confidence stored with a match must argue for its
+    winner; a tied tally or a late dissent leaves the last turn on the other
+    side."""
+    for vote, response in zip(reversed(votes), reversed(responses), strict=True):
+        if vote == winner:
+            return response
+    return responses[-1]
+
+
 def _finalize_debate_response(
     response: dict[str, Any],
     votes: list[str],
@@ -275,9 +293,8 @@ def _finalize_debate_response(
     """Persist and bill actual judged turns, not offered depth: consensus can
     stop early."""
     turns = len(votes)
-    winner = "a" if votes.count("a") > votes.count("b") else "b"
+    winner = _tallied_winner(votes, run.fallback)
     if votes.count("a") == votes.count("b"):
-        winner = run.fallback
         record_deterministic_fallback(model_name, "ranking_tied_votes")
 
     response["debate_turns"] = turns
@@ -591,7 +608,7 @@ async def _run_debate_turns(
     turns: int,
     base: _MatchupPrompt,
     fallback: str,
-) -> tuple[list[str], _DebateRun, dict[str, Any]]:
+) -> tuple[list[str], _DebateRun, list[dict[str, Any]]]:
     """Turns must be serial: each judge re-examines the prior transcript."""
     run = _DebateRun(
         base=base,
@@ -600,14 +617,15 @@ async def _run_debate_turns(
         start_parity=int(ctx.matchup_index or 0) % 2,
     )
     votes: list[str] = []
-    response: dict[str, Any] = {}
+    responses: list[dict[str, Any]] = []
     for turn in range(turns):
         winner, entry, response = await _execute_debate_turn(ctx, turn, run)
         votes.append(winner)
+        responses.append(response)
         run.transcript.append(entry)
         if _ranking_debate_consensus(votes, turn + 1, turns):
             break
-    return votes, run, response
+    return votes, run, responses
 
 
 async def judge_matchup(
@@ -622,6 +640,7 @@ async def judge_matchup(
     ctx = ctx._replace(debate=turns > SINGLE_TURN_DEBATE_TURNS)
     base = _render_ordered_prompt(ctx.hypothesis_a, ctx.hypothesis_b, ctx)
     fallback = _balanced_invalid_fallback(ctx.hypothesis_a, ctx.hypothesis_b, ctx.matchup_index)
-    votes, run, response = await _run_debate_turns(ctx, turns, base, fallback)
+    votes, run, responses = await _run_debate_turns(ctx, turns, base, fallback)
+    response = _response_backing(votes, responses, _tallied_winner(votes, run.fallback))
     winner = _finalize_debate_response(response, votes, run, ctx.model_name)
     return winner, response
