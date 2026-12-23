@@ -26,7 +26,11 @@ import {
   qaMessagesToEntries,
 } from './chat_session_transcript';
 import {announceChatsChanged} from '@/shared/hooks/history_context';
-import {type HandlerDeps, clearedLifecycle} from './use_chat_session';
+import {
+  type HandlerDeps,
+  type SpecStage,
+  clearedLifecycle,
+} from './use_chat_session';
 import {errorMessage} from '@/shared/lib/errors';
 import {capitalizeTerm} from '@/shared/lib/text';
 
@@ -48,6 +52,20 @@ function beginComposerTurn(deps: SubmitComposerDeps): string | null {
   }));
   deps.services.setToast(null);
   return text;
+}
+
+// A message sent below a finished plan refines it. The plan's closing words
+// stay in the transcript as a reply, above the new prompt.
+function reopenPlan(deps: SubmitComposerDeps): void {
+  const plan = deps.state.draft;
+  if (!plan) return;
+  deps.update({draft: null});
+  if (!plan.intro) return;
+  appendChatMessage(deps.update, {
+    role: 'assistant',
+    content: plan.intro,
+    reasoning: plan.reasoning,
+  });
 }
 
 // Stage attachments before this interview turn so the Agent can read them now;
@@ -93,10 +111,12 @@ async function handleSubmitOutcome(
   isFirstTurn: boolean,
   text: string,
   attachmentsBefore: StagedDocument[],
+  planBefore: SpecStage | null,
 ): Promise<void> {
   if (!isAbortError(error)) {
     if (!(await adoptSavedTurn(deps))) {
       returnUnsentTurn(deps, text, attachmentsBefore);
+      if (planBefore) deps.update({draft: planBefore});
     }
     deps.update({error: describeSubmitError(error)});
     return;
@@ -162,6 +182,8 @@ async function submitComposerMessage(deps: SubmitComposerDeps): Promise<void> {
   const text = beginComposerTurn(deps);
   if (text === null) return;
 
+  const planBefore = deps.state.draft;
+  reopenPlan(deps);
   // The optimistic prompt is replaced by its durable turn, including the ID
   // needed for later revisions.
   appendChatMessage(deps.update, {role: 'user', content: text});
@@ -204,6 +226,7 @@ async function submitComposerMessage(deps: SubmitComposerDeps): Promise<void> {
       isFirstTurn,
       text,
       attachmentsBefore,
+      planBefore,
     );
   } finally {
     deps.turnAbortRef.current = null;
