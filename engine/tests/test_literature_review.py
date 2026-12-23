@@ -235,6 +235,24 @@ def test_a_failed_or_empty_enrichment_lookup_is_no_evidence(raw: Any) -> None:
 
 
 @pytest.mark.parametrize(
+    "duplicate",
+    [
+        {"title": "Mitochondrial  Repair in neurons"},
+        {"title": "A renamed record", "doi": "10.1000/ABC"},
+    ],
+)
+def test_merge_search_results_joins_one_paper_across_sources(
+    duplicate: dict[str, str],
+) -> None:
+    pubmed = {"title": "[Mitochondrial repair in neurons].", "doi": "10.1000/abc"}
+    merged, sources = search_support.merge_search_results(
+        [("pubmed_fulltext", {"1": dict(pubmed)}), ("openalex_search", {"W1": duplicate})]
+    )
+    assert list(merged) == ["1"]
+    assert sources == {"1": "pubmed_fulltext"}
+
+
+@pytest.mark.parametrize(
     "note",
     ["[error: could not extract text from PDF]", "[note: unsupported content type image/png]"],
 )
