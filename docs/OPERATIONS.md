@@ -588,8 +588,9 @@ completed and no unexpected request error occurred.
    locked/timeout messages from scoped service diagnostics. Check process RSS/CPU,
    descriptor usage and queue age in service diagnostics. Expected 429s are load shedding.
    The local SQL wait/loop-lag adapter is not a production monitoring endpoint.
-2. Keep one API container running as root. Keep `WORKER_POOL_SIZE=1`, the
-   tested width. Do not add Uvicorn workers, replicas, serving VACUUM/checkpoints,
+2. Keep one API container running as root. Production leaves `WORKER_POOL_SIZE`
+   unset, so each run's cohort uses the default 8; the load test pins 1 only
+   because its deterministic completions need no model concurrency. Do not add Uvicorn workers, replicas, serving VACUUM/checkpoints,
    or database writes on polling ticks to relieve traffic.
 3. On read latency/resource pressure, reduce `SSE_MAX_CONNECTIONS` to 128 or 64.
    Restart through the documented release procedure: existing streams
