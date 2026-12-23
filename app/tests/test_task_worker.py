@@ -578,8 +578,25 @@ async def test_cohort_keeps_polling_over_a_parked_task_instead_of_exiting(
     monkeypatch.setattr("co_scientist.orchestration.task_worker.asyncio.sleep", _fake_sleep)
 
     policy = task_worker.WorkerPolicy(db_path=isolated_db)
-    keep_going = await task_worker._cohort_worker_step(run.id, "worker2", policy)
+    worker = task_worker._CohortWorker(run.id, "worker2", policy, task_worker._CohortWake())
+    keep_going = await task_worker._cohort_worker_step(worker)
 
     assert keep_going, "a pending park must keep the cohort alive"
     assert slept, "the idle loop must wait rather than busy-poll"
     assert slept[0] <= task_worker._PARKED_POLL_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_idle_workers_back_off_and_wake_on_a_sibling_completion() -> None:
+    wake = task_worker._CohortWake()
+    worker = task_worker._CohortWorker("run", "worker", task_worker.WorkerPolicy(), wake)
+    worker.idle_seconds = 30.0
+    seen = wake.event
+    # A completion between the poll and the wait must not be missed.
+    wake.notify()
+    await asyncio.wait_for(worker.idle(seen), timeout=1)
+    assert worker.idle_seconds == task_worker._IDLE_POLL_MAX_SECONDS
+
+    worker.idle_seconds = 0.0
+    await worker.idle(wake.event)
+    assert worker.idle_seconds == 2 * task_worker.WorkerPolicy().poll_seconds
