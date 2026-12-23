@@ -98,7 +98,8 @@ class LogQuery(BaseModel):
     from the request, never accepted from it.
     """
 
-    after_id: int = Field(0, ge=0)
+    # SQLite integers are 64-bit; a larger value cannot be bound.
+    after_id: int = Field(0, ge=0, le=2**63 - 1)
     limit: int = Field(200, ge=1, le=1000)
     min_level: str | None = None
 

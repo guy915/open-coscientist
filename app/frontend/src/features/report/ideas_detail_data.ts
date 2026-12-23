@@ -152,7 +152,7 @@ const CLAIM_COUNT_LABELS: readonly {
 ];
 
 function describeClaimCounts(total: number, counts: ClaimCounts): string {
-  const parts = [`${total} claim(s) assessed`];
+  const parts = [`${total} ${total === 1 ? 'claim' : 'claims'} assessed`];
   for (const {key, suffix} of CLAIM_COUNT_LABELS) {
     if (counts[key]) parts.push(`${counts[key]} ${suffix}`);
   }

@@ -51,7 +51,7 @@ router.include_router(runs_deletion.router)
 def stream_events(
     run_id: str,
     request: Request,
-    after: int = Query(0, ge=0),
+    after: int = Query(0, ge=0, le=2**63 - 1),
     stream: bool = Query(True),
 ) -> Response:
     """Stream a run's events as Server-Sent Events, or list them as JSON.

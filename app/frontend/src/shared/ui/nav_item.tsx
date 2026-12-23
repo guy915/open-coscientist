@@ -71,11 +71,14 @@ function NavItemContent({icon, label, open}: NavItemStyle) {
 export function NavItemButton({
   expanded,
   controls,
+  hideTooltip = false,
   onClick,
   ...style
 }: NavItemStyle & {
   expanded?: boolean;
   controls?: string;
+  // An open menu covers the place of the tooltip.
+  hideTooltip?: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
@@ -83,7 +86,7 @@ export function NavItemButton({
       type="button"
       className={itemClasses(style)}
       aria-label={style.label}
-      data-tooltip={style.label}
+      data-tooltip={hideTooltip ? undefined : style.label}
       aria-expanded={expanded}
       aria-controls={controls}
       onClick={onClick}

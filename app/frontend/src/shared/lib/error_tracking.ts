@@ -88,6 +88,8 @@ export function initErrorTracking(dsn: string): void {
     maxBreadcrumbs: 0,
     beforeBreadcrumb: () => null,
     tracesSampleRate: 0,
+    // Span streaming ignores beforeSendTransaction and warns about it.
+    traceLifecycle: 'static',
     beforeSendTransaction: () => null,
     beforeSend: (event, hint) => {
       // Attachments bypass event-field scrubbing and may contain diagnostics.

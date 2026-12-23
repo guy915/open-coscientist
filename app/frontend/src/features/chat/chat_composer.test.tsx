@@ -77,3 +77,24 @@ test('asks Co-Scientist once the conversation has a message', () => {
   // The placeholder is the field's own, so it starts where the caret does.
   expect(textbox.parentElement!.querySelector('svg')).toBeNull();
 });
+
+test('Enter that confirms an input-method candidate does not submit', () => {
+  const {onSubmit} = renderComposer({input: 'にほん'});
+  const textbox = screen.getByRole('textbox');
+  fireEvent.keyDown(textbox, {key: 'Enter', isComposing: true});
+  fireEvent.keyDown(textbox, {key: 'Enter', keyCode: 229});
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+test('the file picker lists only the types the API reads', () => {
+  renderComposer();
+  const accept = screen.getByLabelText('Upload files').getAttribute('accept');
+  expect(accept).toContain('.pdf');
+  expect(accept).toContain('.webp');
+  expect(accept).not.toContain('.docx');
+});
+
+test('takes back the files of a failed send', () => {
+  renderComposer({returnedFiles: [new File(['a'], 'notes.md')]});
+  expect(screen.getByText('notes.md')).toBeInTheDocument();
+});

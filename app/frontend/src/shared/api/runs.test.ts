@@ -4,6 +4,7 @@ import {
   jsonResponse,
   unreadableErrorResponse,
 } from '@/shared/api/testing';
+import type {Run} from './runs';
 import {setStoredApiKey, setStoredModel} from '@/shared/lib/client_id';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
@@ -138,6 +139,15 @@ describe('runs api', () => {
       expect(await loadRunHistory()).toEqual([{id: survivor, updated_at: 10}]);
     },
   );
+
+  it('keeps the shown rows of a source that fails', async () => {
+    fetchMock().mockRejectedValue(new TypeError('Failed to fetch'));
+    const shown = [
+      {id: 'owned', updated_at: 2},
+      {id: 'demo-1', updated_at: 1, is_demo: true},
+    ] as Run[];
+    expect(await loadRunHistory(shown)).toEqual(shown);
+  });
 
   it('returns null for a missing report and throws on other failures', async () => {
     fetchMock().mockResolvedValueOnce(errorResponse(404, 'not found'));

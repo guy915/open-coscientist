@@ -47,11 +47,15 @@ const IDEA_DETAIL_EMPTY_CLASSES =
   `${IDEA_DETAIL_PANE_CLASSES} empty place-items-center text-center ` +
   'text-th-muted-fg';
 
+const NO_HYPOTHESES: Hypothesis[] = [];
+
 interface HypothesisDetailProps {
   hypothesis: Hypothesis | null;
   reviews: Review[];
   matches: MatchRow[];
   claimEvidence?: ClaimEvidenceRow[];
+  // Every idea in the report, so a match can name its opponent.
+  hypotheses?: Hypothesis[];
 }
 
 // Keep hooks before the empty-state return; input memoization avoids rescanning
@@ -89,7 +93,12 @@ export function HypothesisDetail({
   reviews,
   matches,
   claimEvidence = [],
+  hypotheses = NO_HYPOTHESES,
 }: HypothesisDetailProps) {
+  const ideaTitles = useMemo(
+    () => new Map(hypotheses.map(idea => [idea.id, idea.title])),
+    [hypotheses],
+  );
   const {review, allReviews, matchHistory, claims} = useHypothesisRecords(
     hypothesis,
     reviews,
@@ -114,6 +123,7 @@ export function HypothesisDetail({
       allReviews={allReviews}
       matchHistory={matchHistory}
       claims={claims}
+      ideaTitles={ideaTitles}
     />
   );
 }
@@ -271,6 +281,7 @@ interface DetailSectionsProps {
   allReviews: Review[];
   matchHistory: MatchRow[];
   claims: ClaimEvidenceRow[];
+  ideaTitles: ReadonlyMap<string, string>;
 }
 
 // A newly selected idea opens at its top. Desktop scrolls the pane itself;
@@ -301,6 +312,7 @@ function HypothesisDetailSections({
   allReviews,
   matchHistory,
   claims,
+  ideaTitles,
 }: DetailSectionsProps) {
   const paneRef = useRef<HTMLElement>(null);
   useScrollToIdeaTop(paneRef, hypothesis.id);
@@ -333,6 +345,7 @@ function HypothesisDetailSections({
       </DetailSection>
       <DetailSection title={SECTIONS.matchSummary}>
         <MatchSummaryContent
+          titles={ideaTitles}
           hypothesisId={hypothesis.id}
           matches={matchHistory}
         />
@@ -396,7 +409,7 @@ function EvidenceSpanList({spans}: {spans: NormalizedSpan[]}) {
               {' '}
               <ExternalLink
                 href={span.url}
-                className="not-italic underline pointer-coarse:inline-block pointer-coarse:py-2"
+                className="text-th-primary not-italic underline pointer-coarse:inline-block pointer-coarse:py-2"
               >
                 open source
               </ExternalLink>
@@ -481,9 +494,11 @@ function HypothesisProvenanceContent({
 }
 
 function MatchSummaryContent({
+  titles,
   hypothesisId,
   matches,
 }: {
+  titles: ReadonlyMap<string, string>;
   hypothesisId: string;
   matches: MatchRow[];
 }) {
@@ -497,6 +512,7 @@ function MatchSummaryContent({
         {matches.map(match => (
           <MatchHistoryItem
             key={match.id}
+            titles={titles}
             hypothesisId={hypothesisId}
             match={match}
           />
@@ -507,9 +523,11 @@ function MatchSummaryContent({
 }
 
 function MatchHistoryItem({
+  titles,
   hypothesisId,
   match,
 }: {
+  titles: ReadonlyMap<string, string>;
   hypothesisId: string;
   match: MatchRow;
 }) {
@@ -517,7 +535,7 @@ function MatchHistoryItem({
 
   return (
     <li className="grid gap-1 border-l-2 border-th-outline-variant pl-3">
-      <p>{matchResult(match, hypothesisId)}</p>
+      <p>{matchResult(match, hypothesisId, titles)}</p>
       <p>{matchIteration(match)}</p>
       <p>
         <strong>Elo change:</strong>{' '}
@@ -541,9 +559,15 @@ function MatchHistoryItem({
   );
 }
 
-function matchResult(match: MatchRow, hypothesisId: string): string {
+// Opponents that were not released have no title in this report.
+function matchResult(
+  match: MatchRow,
+  hypothesisId: string,
+  titles: ReadonlyMap<string, string>,
+): string {
   const won = match.winner_id === hypothesisId;
-  return `${won ? 'Win' : 'Loss'} against ${won ? match.loser_id : match.winner_id}`;
+  const opponent = titles.get(won ? match.loser_id : match.winner_id);
+  return `${won ? 'Win' : 'Loss'} against ${opponent ?? 'an idea that is not in this report'}`;
 }
 
 function matchIteration(match: MatchRow): string {

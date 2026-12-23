@@ -37,7 +37,12 @@ import {
   type LinkedRunTarget,
   type PendingRunCreatePayload,
 } from '@/shared/lib/run_spec';
-import {readStorage, STORAGE_KEYS} from '@/shared/lib/safe_storage';
+import {
+  readStorage,
+  removeStorage,
+  STORAGE_KEYS,
+  writeStorage,
+} from '@/shared/lib/safe_storage';
 import {errorMessage, httpStatus} from '@/shared/lib/errors';
 import {nowSeconds} from '@/shared/lib/time';
 
@@ -93,7 +98,7 @@ async function executeStart(deps: StartDeps): Promise<StartResult> {
     at: nowSeconds(),
     announcing: shouldAnnounce,
   };
-  deps.update({pendingAttachments: [], input: '', startedSession: session});
+  deps.update({pendingAttachments: [], startedSession: session});
   await deps.services.reloadHistory();
   window.dispatchEvent(new Event(RUNS_CHANGED_EVENT));
   announceChatsChanged();
@@ -292,7 +297,7 @@ export async function getPendingCreateIntent<T extends Record<string, unknown>>(
     byokFingerprint,
     payloadJson,
   };
-  sessionStorage.setItem(storageKey, JSON.stringify(intent));
+  writeStorage('session', storageKey, JSON.stringify(intent));
   return {key: intent.key, payload: JSON.parse(payloadJson) as T};
 }
 
@@ -347,7 +352,8 @@ function rememberPendingCreateRun(
   const storageKey = intentStorageKey(chatId);
   const intent = readIntent(storageKey);
   if (!intent || intent.key !== key) return;
-  sessionStorage.setItem(
+  writeStorage(
+    'session',
     storageKey,
     JSON.stringify({...intent, createdRunId: runId}),
   );
@@ -358,7 +364,7 @@ function rememberPendingCreateRun(
 function retirePendingCreateIntent(chatId: string, key: string): void {
   const storageKey = intentStorageKey(chatId);
   if (readIntent(storageKey)?.key === key) {
-    sessionStorage.removeItem(storageKey);
+    removeStorage('session', storageKey);
   }
 }
 

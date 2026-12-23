@@ -151,7 +151,7 @@ describe('ideas detail pane', () => {
       'Needs a control arm.',
       /Evolution agent \(refined from a parent\)/,
       /Generation 1 — evolved from an earlier hypothesis/,
-      /2 claim\(s\) assessed, 1 supported, 1 speculative/,
+      /2 claims assessed, 1 supported, 1 speculative/,
       '3 wins and 1 losses across 4 pairwise matches (75% win rate).',
       'Iteration 2 · close',
       'Multi-turn scientific debate (3 turns)',
@@ -171,6 +171,9 @@ describe('ideas detail pane', () => {
 
   it('shows the idea’s losses and wins with Elo change and expandable stored debates', () => {
     renderDetail({
+      hypotheses: [
+        makeHypothesis({id: 'opponent-new', title: 'Newest opponent'}),
+      ],
       matches: [
         match(10, {
           iteration: 1,
@@ -202,8 +205,12 @@ describe('ideas detail pane', () => {
       ],
     });
 
-    expect(screen.getByText('Loss against opponent-new')).toBeInTheDocument();
-    expect(screen.getByText('Win against opponent-old')).toBeInTheDocument();
+    expect(
+      screen.getByText('Loss against Newest opponent'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Win against an idea that is not in this report'),
+    ).toBeInTheDocument();
     const eloLabels = screen.getAllByText('Elo change:');
     expect(eloLabels[0].parentElement).toHaveTextContent('Elo change: -14');
     expect(eloLabels[1].parentElement).toHaveTextContent('Elo change: +18');

@@ -29,7 +29,7 @@ import {
 } from './run_detail_shell';
 import {RunSpecificationsView} from './run_detail_specifications';
 import {joinClasses} from '@/shared/ui/classes';
-import {DocumentSkeleton} from '@/shared/ui';
+import {Button, DocumentSkeleton, UnavailableNotice} from '@/shared/ui';
 
 const REPORT_SCROLL_CLASSES =
   'cosci-report-scroll min-h-0 overflow-auto phone:overflow-x-hidden';
@@ -108,7 +108,7 @@ function isInitialLoading(data: RunDetailData): boolean {
 }
 
 // A run that never loaded (unknown id, failed first fetch) has no report to
-// show; the alert is the whole page.
+// show; the notice is the whole page.
 function failedWithoutRun(data: RunDetailData): boolean {
   return data.loaded && !data.run;
 }
@@ -145,7 +145,9 @@ export function RunDetail() {
       )}
 
       <div className={REPORT_BODY_CLASSES}>
-        <ReportErrorAlert message={data.error} />
+        <ReportErrorAlert
+          message={failedWithoutRun(data) ? null : data.error}
+        />
         <RunDetailBody
           active={activity === 'active'}
           activeTab={activeTab}
@@ -156,6 +158,36 @@ export function RunDetail() {
 
       <RunToast message={data.toast} />
     </div>
+  );
+}
+
+// The API answers alike for a missing run and another browser's run.
+function RunUnavailable({
+  error,
+  onRetry,
+}: {
+  error: string | null;
+  onRetry: () => void;
+}) {
+  if (error === 'run not found') {
+    return (
+      <UnavailableNotice title="Run not found">
+        It may have been deleted, or it belongs to another browser. Runs open
+        only in the browser that created them.
+      </UnavailableNotice>
+    );
+  }
+  return (
+    <UnavailableNotice
+      title="This run did not load"
+      action={
+        <Button variant="outlined" onClick={onRetry}>
+          Try again
+        </Button>
+      }
+    >
+      {error ?? 'Check your connection, then try again.'}
+    </UnavailableNotice>
   );
 }
 
@@ -175,7 +207,9 @@ function RunDetailBody({
   const navigate = useNavigate();
   if (isInitialLoading(data))
     return <DocumentSkeleton label="Loading report…" />;
-  if (failedWithoutRun(data)) return null;
+  if (failedWithoutRun(data)) {
+    return <RunUnavailable error={data.error} onRetry={() => navigate(0)} />;
+  }
   if (data.run?.can_resume) {
     return (
       <div className={REPORT_SCROLL_CLASSES}>

@@ -23,6 +23,7 @@ import {
 import {ThoughtsDisclosure, TurnPhaseStatus} from './chat_timeline_thoughts';
 import type {InterviewPhase} from '@/shared/api/runs';
 import {prefersReducedMotion} from '@/shared/lib/reduced_motion';
+import {isSubmitEnter} from '@/shared/lib/keyboard';
 
 const CHAT_BUBBLE_USER_ROW_CLASSES =
   'reference-bubble-row user group/user relative flex flex-col items-end justify-end gap-1.5';
@@ -259,12 +260,12 @@ function BubbleEditor({
   }, []);
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault();
       onCancel();
       return;
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (isSubmitEnter(event)) {
       event.preventDefault();
       if (changed) onSubmit(value);
     }

@@ -47,7 +47,7 @@ interface RunSpecCardProps {
   onTierChange: (tier: RunTier) => void;
   onFieldsChange: (patch: Partial<InferredRunSpec>) => void;
   onCancel: () => void;
-  onRetry: () => void;
+  onRetry: (() => void) | null;
   onStart: () => void;
 }
 
@@ -81,13 +81,15 @@ function startActionDisabled({
   locked,
   recoveryAction,
   runBlocked,
+  editing,
 }: {
   isStarting: boolean;
   locked: boolean;
   recoveryAction: boolean;
   runBlocked: boolean;
+  editing: boolean;
 }): boolean {
-  return isStarting || (locked && !recoveryAction) || runBlocked;
+  return isStarting || editing || (locked && !recoveryAction) || runBlocked;
 }
 
 function startStatusMessage(recoveryAction: boolean): string {
@@ -261,6 +263,7 @@ function RunSpecDocument(props: RunSpecDocumentProps) {
         locked={locked}
         isStarting={isStarting}
         recoveryAction={recoveryAction}
+        editing={editor.editing}
         onCancel={onCancel}
         onStart={onStart}
       />
@@ -274,12 +277,14 @@ function RunSpecActions({
   locked,
   isStarting,
   recoveryAction,
+  editing,
   onCancel,
   onStart,
 }: {
   locked: boolean;
   isStarting: boolean;
   recoveryAction: boolean;
+  editing: boolean;
   onCancel: () => void;
   onStart: () => void;
 }) {
@@ -301,10 +306,16 @@ function RunSpecActions({
           locked,
           recoveryAction,
           runBlocked,
+          editing,
         })}
       >
         {startActionLabel(isStarting, recoveryAction)}
       </Button>
+      {editing && (
+        <p className="m-0 basis-full text-sm text-cosci-muted">
+          Save or cancel your edits to start research.
+        </p>
+      )}
       {status?.message && (
         <p className="m-0 basis-full break-words text-sm text-cosci-muted">
           {status.message}

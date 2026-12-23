@@ -25,8 +25,8 @@ function SpecList({label, values}: {label: string; values: string[]}) {
   return (
     <SpecRow label={label}>
       <ul className="reference-spec-list m-0 grid list-disc gap-3 pl-5">
-        {values.map(value => (
-          <li key={value}>{value}</li>
+        {values.map((value, index) => (
+          <li key={index}>{value}</li>
         ))}
       </ul>
     </SpecRow>

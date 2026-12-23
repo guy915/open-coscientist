@@ -157,6 +157,17 @@ describe('active run polling', () => {
     expect(loadMock).toHaveBeenCalledTimes(3);
   });
 
+  it('hands the shown rows to the next load', async () => {
+    const running = makeRun({status: 'running'});
+    loadMock.mockResolvedValue([running]);
+    renderProvider();
+    await waitFor(() =>
+      expect(screen.getByTestId('count')).toHaveTextContent('1'),
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(loadMock).toHaveBeenLastCalledWith([running]);
+  });
+
   it('stops refreshing once the run reaches a terminal status', async () => {
     loadMock.mockResolvedValue([makeRun({status: 'running'})]);
     renderProvider();

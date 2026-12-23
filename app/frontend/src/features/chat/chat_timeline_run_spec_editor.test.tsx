@@ -159,3 +159,15 @@ test('adds and removes list entries', async () => {
     expect.objectContaining({focus_area: ['Attr B'], preferences: []}),
   );
 });
+
+test('research cannot start while the plan has unsaved edits', () => {
+  renderCard(makeSpec({interviewId: 'interview-1'}));
+  expect(screen.getByRole('button', {name: 'Start research'})).toBeEnabled();
+
+  fireEvent.click(screen.getByLabelText('Edit plan'));
+
+  expect(screen.getByRole('button', {name: 'Start research'})).toBeDisabled();
+  expect(
+    screen.getByText('Save or cancel your edits to start research.'),
+  ).toBeInTheDocument();
+});

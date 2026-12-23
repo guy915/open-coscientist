@@ -22,7 +22,7 @@ const HEADER_CLASSES =
   'phone:min-w-0 phone:gap-1.5 phone:px-2';
 
 const PRODUCT_LOCKUP_CLASSES =
-  'inline-flex cursor-pointer items-center gap-2 [border:0] bg-transparent p-0 font-gsans text-[1.25rem] font-medium tracking-[-0.6px] text-cosci-fg no-underline';
+  'inline-flex cursor-pointer items-center gap-2 [border:0] bg-transparent p-0 font-gsans text-[1.25rem] font-medium tracking-[-0.6px] text-cosci-fg whitespace-nowrap no-underline max-[359px]:text-[0.95rem]';
 
 const HEADER_TITLE_CLASSES =
   'ucs-header-title absolute top-1/2 left-1/2 min-w-0 max-w-[min(52rem,44vw)] overflow-hidden text-center text-[1rem] font-medium text-cosci-fg [transform:translate(-50%,-50%)] phone:hidden';

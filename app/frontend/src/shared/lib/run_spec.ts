@@ -221,7 +221,7 @@ export function attributeDisplayString(item: RunAttribute): string {
   return categoricalDisplayString(item.name, item.values);
 }
 
-function criterionDisplayString(item: RunCriterion): string {
+export function criterionDisplayString(item: RunCriterion): string {
   if (typeof item === 'string') return item;
   return `${item.name}: ${item.value}`;
 }

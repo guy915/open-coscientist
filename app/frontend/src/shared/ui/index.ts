@@ -11,6 +11,7 @@ export {IconButton} from './icon_button';
 export {Menu, MenuItem} from './menu';
 export {NavItemButton, NavItemLink} from './nav_item';
 export {NotFoundPage} from './not_found_page';
+export {UnavailableNotice} from './unavailable_notice';
 export {Select} from './select';
 export {DocumentSkeleton} from './skeleton';
 export {SectionNav, SegmentedControl, TabNav, TabNavLink} from './tabs';

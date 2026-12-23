@@ -371,6 +371,10 @@ function legacyActivityMeta(phase: string): ActivityMeta {
   };
 }
 
+export function phaseTitle(phase: string): string {
+  return legacyActivityMeta(phase).title;
+}
+
 function isClassifiedActivity(
   value: unknown,
 ): value is Exclude<RunEventActivity, 'other'> {
