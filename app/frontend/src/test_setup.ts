@@ -1,7 +1,18 @@
 import '@testing-library/jest-dom/vitest';
+import {webcrypto} from 'node:crypto';
+import {ReadableStream} from 'node:stream/web';
 import {afterEach} from 'vitest';
 import {cleanup} from '@testing-library/react';
 import {clearStoredApiKeys} from './shared/lib/client_id';
+
+// The vmThreads pool gives each file a bare jsdom window, which lacks these two
+// browser globals.
+if (typeof globalThis.ReadableStream === 'undefined') {
+  Object.defineProperty(globalThis, 'ReadableStream', {value: ReadableStream});
+}
+if (!globalThis.crypto?.subtle) {
+  Object.defineProperty(globalThis, 'crypto', {value: webcrypto});
+}
 
 // jsdom's localStorage is non-functional here; persistence tests need an in-memory replacement.
 class MemoryStorage implements Storage {

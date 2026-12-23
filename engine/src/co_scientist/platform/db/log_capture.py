@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import logging
 import logging.handlers
+import re
 import sys
 import threading
 
@@ -202,12 +203,17 @@ def _drop_orphaned_logging_worker_noise(record: logging.LogRecord) -> bool:
     return not is_orphaned_litellm_worker(record)
 
 
+_PASSING_HEALTH_CHECK = re.compile(r'"(?:GET|HEAD) /health(?:\?\S*)? HTTP/\S+" 200')
+
+
 def _drop_self_noise(record: logging.LogRecord) -> bool:
-    # Polling logs must not grow them through their own access records.
+    # Polling logs must not grow them through their own access records, and
+    # passing health checks filled most of the table.
     if record.name != "uvicorn.access":
         return True
     try:
-        return "/api/logs" not in record.getMessage()
+        message = record.getMessage()
+        return "/api/logs" not in message and not _PASSING_HEALTH_CHECK.search(message)
     except Exception:
         return True
 

@@ -41,6 +41,7 @@ function createEventBatcher(
 ) {
   let buffer: StreamEvent[] = [];
   let flushTimer = 0;
+  let lastSeq = 0;
   const seen = new Set<number>();
 
   const flush = () => {
@@ -55,6 +56,7 @@ function createEventBatcher(
     push(ev: StreamEvent) {
       if (seen.has(ev.seq)) return;
       seen.add(ev.seq);
+      lastSeq = Math.max(lastSeq, ev.seq);
       buffer.push(ev);
       if (flushTimer === 0) flushTimer = window.setTimeout(flush, 0);
     },
@@ -65,10 +67,12 @@ function createEventBatcher(
     cancelPending() {
       window.clearTimeout(flushTimer);
     },
+    lastSeq: () => lastSeq,
   };
 }
 
-// Replay from zero on reconnect to hydrate the complete timeline.
+// The first connection replays the complete timeline; a reconnect resumes after
+// the last event this view already holds.
 export function useRunStream(runId: string | null): UseRunStreamResult {
   const [events, setEvents] = useState<StreamEvent[]>([]);
   const [terminal, setTerminal] = useState(false);
@@ -93,8 +97,10 @@ export function useRunStream(runId: string | null): UseRunStreamResult {
         controller = new AbortController();
         let capacityDelay: number | null = null;
         try {
+          const after = batcher.lastSeq();
           const res = await fetchWithSession(
-            `${API_BASE_URL}/api/runs/${runId}/events`,
+            `${API_BASE_URL}/api/runs/${runId}/events` +
+              (after > 0 ? `?after=${after}` : ''),
             {headers: clientHeaders(), signal: controller.signal},
           );
           if (cancelled) return;

@@ -3,11 +3,18 @@ import {Button} from '@/shared/ui';
 import {ErrorBoundary} from './error_boundary';
 import {loadChunk} from '@/shared/lib/load_chunk';
 
+const loadRenderer = () =>
+  loadChunk(() => import('./markdown_message_renderer'));
+
 const MarkdownRenderer = lazy(() =>
-  loadChunk(() => import('./markdown_message_renderer')).then(module => ({
-    default: module.MarkdownMessageRenderer,
-  })),
+  loadRenderer().then(module => ({default: module.MarkdownMessageRenderer})),
 );
+
+// A page that always shows prose fetches the renderer with its own code, not
+// after its data arrives. A failure here surfaces when the prose renders.
+export function preloadMarkdown(): void {
+  void loadRenderer().catch(() => undefined);
+}
 
 function PlainText({
   content,

@@ -23,6 +23,8 @@ import {sessionBaselineMemory} from './diagnostics_baseline_state';
 // taken when the shell mounts, not when feedback is first submitted.
 function useSessionLogAnchor() {
   useEffect(() => {
+    // A reload keeps the tab's anchor, so only a new session needs one.
+    if (readBaseline()) return;
     getAppLogs(sessionAfterId(), 1, 'WARNING')
       .then(ensureSessionBaseline)
       .catch(() => {

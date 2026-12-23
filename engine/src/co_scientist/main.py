@@ -400,6 +400,8 @@ app.add_middleware(
     allow_credentials=_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Every API path needs its own preflight; browsers cap this at 2 to 24 hours.
+    max_age=86_400,
 )
 # Reports and collections are large, repetitive JSON; the run event stream
 # (text/event-stream) is excluded by Starlette so events are never held back.
