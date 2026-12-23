@@ -35,13 +35,14 @@ LUNA = "azure/gpt-6-luna-2026-09-22"
         ("reflection", "max"),
         ("generation", "max"),
         ("supervisor", "max"),
-        ("overview_outline", "max"),
-        ("overview_directions", "max"),
+        ("overview_outline", "low"),
+        ("overview_directions", "low"),
+        ("ranking", "low"),
         ("chat", "medium"),
         ("interview", "medium"),
     ],
 )
-async def test_free_route_reasons_at_maximum_effort_except_conversation(
+async def test_free_route_reasons_at_maximum_effort_only_for_the_deep_roles(
     monkeypatch: pytest.MonkeyPatch, role: CallRole, effort: str
 ) -> None:
     captured: list[dict[str, Any]] = []
@@ -245,7 +246,7 @@ def test_no_reasoning_roles_do_not_reason_on_any_provider(
 @pytest.mark.parametrize(
     ("model", "expected"),
     [
-        (FREE, ({"enabled": True, "effort": "max"}, None, None, None, None)),
+        (FREE, ({"enabled": True, "effort": "low"}, None, None, None, None)),
         (PAID, ({"enabled": True, "effort": "low"}, None, None, None, None)),
         (NATIVE, (None, {"type": "enabled"}, "high", None, None)),
         (LUNA, (None, None, "low", None, None)),

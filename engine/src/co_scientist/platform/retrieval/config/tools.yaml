@@ -606,12 +606,10 @@ workflows:
         # Search snippets are insufficient for analysis; fetch actual page text.
         content_tool: "read_url"
         content_url_field: "url"
-      # Narrow-domain arXiv and bioRxiv sources receive lower weight than broad academic
-      # indexes.
+      # Narrow-domain arXiv receives lower weight than broad academic indexes.
+      # Europe PMC above already searches every preprint server it indexes,
+      # bioRxiv included, so a second publisher-filtered query adds no source.
       - tool: "arxiv_search"
-        papers_per_query: 2
-        enabled: true
-      - tool: "biorxiv_search"
         papers_per_query: 2
         enabled: true
     deduplicate_across_sources: true

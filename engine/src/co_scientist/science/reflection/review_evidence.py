@@ -287,14 +287,25 @@ async def _retrieve_finalist_evidence(
     return _ReviewEvidence([], research.articles, [], research.ledger)
 
 
+async def _probe_evidence_with_queries(
+    state: WorkflowState, hypothesis: Hypothesis
+) -> tuple[list[str], list[Article], list[str]]:
+    queries = await _hypothesis_search_queries(state, hypothesis)
+    articles, errors = await _retrieve_probe_evidence(state, queries)
+    return queries, articles, errors
+
+
 async def _retrieve_review_evidence(
     state: WorkflowState, hypothesis: Hypothesis
 ) -> _ReviewEvidence:
     """Research adds depth to probes rather than replacing the evidence
     already funded."""
-    queries = await _hypothesis_search_queries(state, hypothesis)
-    articles, errors = await _retrieve_probe_evidence(state, queries)
-    research = await _research_for_review(state, hypothesis)
+    # Research seeds from the hypothesis itself, not from the probe queries, so
+    # the two retrieval paths overlap instead of queueing.
+    (queries, articles, errors), research = await asyncio.gather(
+        _probe_evidence_with_queries(state, hypothesis),
+        _research_for_review(state, hypothesis),
+    )
     if research is None:
         return _ReviewEvidence(queries, articles, errors)
     known = {article.source_id for article in articles}
