@@ -153,6 +153,8 @@ _select_hypotheses_to_verify = select_hypotheses_to_verify
 # Aggregate size bounds corpus breadth without reducing each source excerpt.
 _MAX_VERIFICATION_CONTEXT_CHARS = 8 * PUBLIC_SNIPPET_CHARS
 
+_MAX_VERIFICATION_PRIVATE_SOURCES = 3
+
 
 @dataclasses.dataclass(frozen=True)
 class _VerificationContext:
@@ -293,13 +295,20 @@ async def _verify_once(
 
 def _verification_evidence_context(state: WorkflowState) -> str:
     """Verification needs corpus breadth; bound total prompt size rather than
-    voices."""
-    context = build_evidence_context(
-        state.get("articles"),
+    voices. Private sources go first, since cutting the joined text would drop
+    the scientist's own material before any paper."""
+    private = build_evidence_context(
+        None,
         private_sources=state.get("context_enrichment_sources"),
-        caps=EvidenceCaps(total_chars=_MAX_VERIFICATION_CONTEXT_CHARS),
+        caps=EvidenceCaps(private_sources=_MAX_VERIFICATION_PRIVATE_SOURCES),
     )
-    return context or "No retrieved evidence available."
+    public = build_evidence_context(
+        state.get("articles"),
+        caps=EvidenceCaps(total_chars=max(_MAX_VERIFICATION_CONTEXT_CHARS - len(private), 0)),
+    )
+    return "\n\n".join(part for part in (public, private) if part) or (
+        "No retrieved evidence available."
+    )
 
 
 # This is caller-stamped, not a schema verdict; unverified still ranks and

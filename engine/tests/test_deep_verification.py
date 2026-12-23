@@ -232,3 +232,20 @@ async def test_a_likely_false_sub_assumption_also_supports_undermined(
     await dv.deep_verification_node(make_state(hypotheses=[hypothesis]))
 
     assert hypothesis.deep_verification_verdict == "undermined"
+
+
+def test_a_large_corpus_cannot_crowd_out_the_scientists_own_sources() -> None:
+    """The cut falls on the joined text, so private material used to go first."""
+    state = make_state(
+        articles=[
+            make_article(f"Paper {i}", abstract="corpus " * 400, used_in_analysis=True)
+            for i in range(30)
+        ],
+        context_enrichment_sources=[{"display": "Lab protocol: keep the assay below 37 C."}],
+    )
+
+    context = dv._verification_evidence_context(state)
+
+    assert "Lab protocol: keep the assay below 37 C." in context
+    assert "Paper 0" in context
+    assert len(context) <= dv._MAX_VERIFICATION_CONTEXT_CHARS + 4
