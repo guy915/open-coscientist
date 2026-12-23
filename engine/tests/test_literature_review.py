@@ -232,3 +232,13 @@ def test_a_failed_or_empty_enrichment_lookup_is_no_evidence(raw: Any) -> None:
     )
 
     assert _parse_enrichment_result(raw) == ("", [])
+
+
+@pytest.mark.parametrize(
+    "note",
+    ["[error: could not extract text from PDF]", "[note: unsupported content type image/png]"],
+)
+def test_an_unreadable_page_note_is_not_stored_as_full_text(note: str) -> None:
+    result = json.dumps({"status": "ok", "records": [{"url": "u", "content": note}]})
+
+    assert retrieval_support.parse_content_result(result) is None
