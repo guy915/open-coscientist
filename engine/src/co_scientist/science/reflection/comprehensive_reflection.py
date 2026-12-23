@@ -251,8 +251,12 @@ def _build_review_prompt(
 async def review_finalist(state: WorkflowState, hypothesis: Hypothesis) -> ReviewRun:
     """Observation, full and simulation reviews in one call; a bad answer
     fails all three together, as one recorded unreviewed finding."""
-    evidence = await finalist_review_evidence(state, hypothesis)
-    observations = await _observations_for(state, hypothesis, ReviewType.SIMULATION)
+    # The simulation loop reads no retrieved evidence, so its turns overlap the
+    # research session instead of waiting for it.
+    evidence, observations = await asyncio.gather(
+        finalist_review_evidence(state, hypothesis),
+        _observations_for(state, hypothesis, ReviewType.SIMULATION),
+    )
     literature = state.get("articles_with_reasoning")
     variables = _prompt_variables(
         state, hypothesis, ReviewType.FULL, evidence.articles, observations

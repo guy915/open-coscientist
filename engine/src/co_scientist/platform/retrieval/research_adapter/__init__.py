@@ -185,9 +185,8 @@ _TIER_CEILINGS: dict[str, tuple[int, int, int]] = {
     "ultra": (3, 6, 5),
 }
 
-# Each research thread fans out into searches and model calls; bound concurrency
-# before sources throttle.
-_CONCURRENCY = 3
+# A level runs its threads as one wave: SOURCE_FANOUT already bounds the
+# searches, and a narrower thread bound only splits the level into batches.
 
 
 def _budget(ceilings: tuple[int, int, int] | None, sources: Sequence[str]) -> ResearchBudget | None:
@@ -197,7 +196,7 @@ def _budget(ceilings: tuple[int, int, int] | None, sources: Sequence[str]) -> Re
     return ResearchBudget(
         depth=depth,
         breadth=breadth,
-        concurrency=_CONCURRENCY,
+        concurrency=breadth,
         hits_per_question=hits,
         sources=tuple(sources),
     )

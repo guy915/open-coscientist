@@ -86,8 +86,7 @@ async def test_fulltext_analysis_bounds_each_request_and_retains_every_paper(
         papers, make_state(literature_review_papers_count=paper_budget)
     )
 
-    expected_calls = (2 if omit_last else 1) if paper_budget == 4 else 4
-    assert len(packets) == expected_calls
+    assert len(packets) == (2 if omit_last else 1)
     assert [entry["paper_id"] for entry in analyses] == list(papers)
     for entry in analyses:
         assert entry["metadata"] is papers[entry["paper_id"]]
@@ -100,10 +99,9 @@ async def test_fulltext_analysis_bounds_each_request_and_retains_every_paper(
             "unexplored_areas",
             "relevance",
         }
-    if paper_budget == 4:
-        for i in range(1, 5):
-            assert f"### Paper {i}" in packets[0]
-            assert f"Causal rescue study {i}" in packets[0]
+    for i in range(1, 5):
+        assert f"### Paper {i}" in packets[0]
+        assert f"Causal rescue study {i}" in packets[0]
 
 
 async def test_finalist_review_bounds_literature_without_changing_stored_evidence(

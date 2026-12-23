@@ -79,10 +79,16 @@ async def test_a_failed_batch_falls_back_to_one_call_per_paper(
     assert len(analyses) == 3
 
 
-async def test_larger_tiers_keep_one_call_per_paper(monkeypatch: pytest.MonkeyPatch) -> None:
-    prompts, answer = _answering(RuntimeError("never called"))
+async def test_a_larger_corpus_is_analyzed_in_batches_of_four(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    batch = {"analyses": [{"paper_index": n, **_ANALYSIS} for n in (1, 2, 3, 4)]}
+    prompts, answer = _answering(batch)
     monkeypatch.setattr(synthesis, "call_llm_json", answer)
 
-    await synthesis._phase3_analyze_papers(_papers(3), make_state(literature_review_papers_count=8))
+    analyses = await synthesis._phase3_analyze_papers(
+        _papers(9), make_state(literature_review_papers_count=12)
+    )
 
-    assert prompts == ["single"] * 3
+    assert prompts == ["literature_review_paper_analysis_batch"] * 3
+    assert len(analyses) == 9

@@ -147,9 +147,9 @@ def deepseek_thinking_extra_body(model_name: str, *, enabled: bool = True) -> di
     return _gateway_body(lowered, profile, enabled)
 
 
-# Free routes bill per request, not per token, so they reason at the most the
-# gateway offers; it maps "max" down to each model's top tier. Chat keeps the
-# table's tier so users are not left waiting.
+# Free routes bill per request, not per token, so the deep roles reason at the
+# most the gateway offers; it maps "max" down to each model's top tier. Chat and
+# the roles the table puts at low keep their tier so nobody is left waiting.
 _GATEWAY_MAX_EFFORT: Final[str] = "max"
 _CONVERSATIONAL_ROLES: Final = frozenset(("chat", "interview"))
 
@@ -171,7 +171,9 @@ def wire_effort(model_name: str) -> str:
     if profile.chat_effort and policy.role in _CONVERSATIONAL_ROLES:
         return profile.chat_effort
     if is_free_route(model_name.lower()) and policy.role not in _CONVERSATIONAL_ROLES:
-        return _GATEWAY_MAX_EFFORT
+        # Free routes bill per request, so the deep roles take the top tier; the
+        # roles the table puts at low buy latency with it, not judgment.
+        return _GATEWAY_MAX_EFFORT if policy.effort == "medium" else policy.effort
     return policy.effort
 
 

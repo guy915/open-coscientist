@@ -10,6 +10,7 @@ from co_scientist.core.constants import (
     EXTENDED_MAX_TOKENS,
     GENERATE_LIT_TOOL_MAX_PAPERS,
     HIGH_TEMPERATURE,
+    MAX_CONCURRENT_LLM_CALLS,
     VALIDATION_SYNTHESIS_BATCH_SIZE,
     VALIDATION_SYNTHESIS_MAX_TOKENS_CAP,
     VALIDATION_SYNTHESIS_TOKENS_PER_HYPOTHESIS,
@@ -283,12 +284,21 @@ async def _run_novelty_analysis_stage(
 ) -> list[dict[str, Any]]:
     model_name = state["model_name"]
     total_drafts = len(draft_hypotheses)
-    return [
-        await _gather_hypothesis_novelty_analyses(
-            idx, total_drafts, draft, model_name, search_ctx, analyze_paper
+    # Drafts share no state, so bound their searches and analyses rather than
+    # running one draft at a time.
+    semaphore = asyncio.Semaphore(MAX_CONCURRENT_LLM_CALLS)
+
+    async def _for_draft(idx: int, draft: dict[str, str]) -> dict[str, Any]:
+        async with semaphore:
+            return await _gather_hypothesis_novelty_analyses(
+                idx, total_drafts, draft, model_name, search_ctx, analyze_paper
+            )
+
+    return list(
+        await asyncio.gather(
+            *(_for_draft(idx, draft) for idx, draft in enumerate(draft_hypotheses, 1))
         )
-        for idx, draft in enumerate(draft_hypotheses, 1)
-    ]
+    )
 
 
 if TYPE_CHECKING:

@@ -104,14 +104,30 @@ def _log_sample_analysis(analyses: list[dict[str, Any]]) -> None:
     )
 
 
-# Express's evidence budget: a corpus this small fits one analysis call
-# without crowding out any paper.
+# Four papers fit one analysis call without crowding out any paper; larger
+# corpora are analyzed in chunks of this size rather than one paper per call.
 _BATCHED_ANALYSIS_MAX_EVIDENCE = 4
 
 
-def _analyzes_in_one_call(state: WorkflowState, paper_count: int) -> bool:
-    budget = int(state.get("literature_review_papers_count") or 0)
-    return paper_count > 1 and 0 < budget <= _BATCHED_ANALYSIS_MAX_EVIDENCE
+def _analysis_chunks(papers: dict[str, dict[str, Any]]) -> list[dict[str, dict[str, Any]]]:
+    ordered = list(papers.items())
+    if len(ordered) < 2:
+        return []
+    size = _BATCHED_ANALYSIS_MAX_EVIDENCE
+    return [dict(ordered[start : start + size]) for start in range(0, len(ordered), size)]
+
+
+async def _analyze_papers_in_chunks(
+    papers: dict[str, dict[str, Any]], state: WorkflowState
+) -> dict[str, dict[str, Any]]:
+    chunks = _analysis_chunks(papers)
+    if not chunks:
+        return {}
+    results = await asyncio.gather(*[_analyze_papers_in_one_call(chunk, state) for chunk in chunks])
+    batched: dict[str, dict[str, Any]] = {}
+    for result in results:
+        batched.update(result)
+    return batched
 
 
 async def _phase3_analyze_papers(
@@ -126,13 +142,11 @@ async def _phase3_analyze_papers(
         logger.error("No papers have content for analysis")
         return []
 
-    batched: dict[str, dict[str, Any]] = {}
-    if _analyzes_in_one_call(state, len(papers_with_content)):
-        batched = await _analyze_papers_in_one_call(papers_with_content, state)
+    batched = await _analyze_papers_in_chunks(papers_with_content, state)
 
     pending = {key: value for key, value in papers_with_content.items() if key not in batched}
     logger.info(
-        "Phase 3: analyzing %s papers (%s in one call, %s individually)",
+        "Phase 3: analyzing %s papers (%s in batches, %s individually)",
         len(papers_with_content),
         len(batched),
         len(pending),
