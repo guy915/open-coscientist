@@ -177,6 +177,18 @@ def list_active_engine_task_run_ids(
     return [str(row["run_id"]) for row in rows]
 
 
+def discard_item_payloads(task_ids: Iterable[str], conn: sqlite3.Connection) -> None:
+    """Only an item's aggregate reads these, so drop them in the commit that
+    absorbs them. Failed items keep theirs for diagnosis.
+    """
+    conn.executemany(
+        "UPDATE scientific_tasks SET result_json='{\"absorbed\":true}', "
+        "inputs_json=json_remove(inputs_json, '$.literature', '$.reference_text', "
+        "'$.reference_sources') WHERE id=? AND status='completed'",
+        [(task_id,) for task_id in task_ids],
+    )
+
+
 # Aggregate scalars in SQL without decoding kilobyte task payloads; literal
 # substr prefixes avoid LIKE underscore wildcards.
 def get_task(

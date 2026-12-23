@@ -615,3 +615,27 @@ def test_queue_state_reads_skip_task_payloads(isolated_db: str) -> None:
 
     assert full.result == {"big": "x"}
     assert state == dataclasses.replace(full, inputs={}, result=None)
+
+
+def test_absorbed_items_drop_payloads_and_failed_ones_keep_them(isolated_db: str) -> None:
+    run = seed_run("Absorbed fan-out items")
+    bulk = {"checkpoint_seq": 1, "literature": "l", "reference_text": "r", "reference_sources": {}}
+    done = tasks.enqueue_task(
+        tasks.NewTask(run.id, "engine.fanout.generation.strategy", bulk, "done"),
+        db_path=isolated_db,
+    )
+    other = tasks.enqueue_task(
+        tasks.NewTask(run.id, "engine.fanout.generation.strategy", bulk, "other"),
+        db_path=isolated_db,
+    )
+    assert tasks.claim_task("worker", run_id=run.id, db_path=isolated_db) is not None
+    assert lifecycle.complete_task(done.id, "worker", {"big": "x"}, db_path=isolated_db)
+
+    with store_db.transaction(isolated_db) as conn:
+        tasks.discard_item_payloads((done.id, other.id), conn)
+
+    absorbed = tasks.get_task(done.id, db_path=isolated_db)
+    untouched = tasks.get_task(other.id, db_path=isolated_db)
+    assert absorbed is not None and untouched is not None
+    assert (absorbed.inputs, absorbed.result) == ({"checkpoint_seq": 1}, {"absorbed": True})
+    assert untouched.inputs == bulk
