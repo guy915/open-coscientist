@@ -141,6 +141,25 @@ def test_startup_tolerates_a_racing_process_adding_the_column(
     assert db in store_db._initialized
 
 
+def test_first_connection_opens_only_after_the_schema_is_ready(
+    db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_open = store_db._open_raw_connection
+    ready_at_open: list[bool] = []
+
+    def record_open(path: str) -> sqlite3.Connection:
+        ready_at_open.append(path in store_db._initialized)
+        return real_open(path)
+
+    monkeypatch.setattr(store_db, "_open_raw_connection", record_open)
+    with store_db.connect():
+        pass
+    with store_db.connect():
+        pass
+
+    assert ready_at_open == [False, True, True]
+
+
 def test_startup_surfaces_other_migration_failures(
     db: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

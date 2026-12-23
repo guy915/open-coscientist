@@ -60,17 +60,17 @@ def _open_raw_connection(db_path: str) -> sqlite3.Connection:
     return conn
 
 
-def _ensure_schema_initialized(db_path: str, conn: sqlite3.Connection) -> None:
+def _ensure_schema_initialized(db_path: str) -> None:
     """Serialize first-use schema setup, but keep initialized hot paths free
     of the setup lock.
     """
-    # Serialize initial schema setup without locking every initialized
-    # connection.
-    if db_path not in _initialized:
-        with _lock:
-            if db_path not in _initialized:
+    if db_path in _initialized:
+        return
+    with _lock:
+        if db_path not in _initialized:
+            with contextlib.closing(_open_raw_connection(db_path)) as conn:
                 _init_schema(conn)
-                _initialized.add(db_path)
+            _initialized.add(db_path)
 
 
 @contextlib.contextmanager
@@ -78,12 +78,11 @@ def connect(
     path: str | None = None,
 ) -> Generator[sqlite3.Connection, None, None]:
     db_path = _resolved_db_path(path)
-    conn = _open_raw_connection(db_path)
-    try:
-        _ensure_schema_initialized(db_path, conn)
+    # Set up first: a connection opened before another thread switches a new
+    # file to WAL can block every writer until the 30 s busy timeout.
+    _ensure_schema_initialized(db_path)
+    with contextlib.closing(_open_raw_connection(db_path)) as conn:
         yield conn
-    finally:
-        conn.close()
 
 
 @contextlib.contextmanager
