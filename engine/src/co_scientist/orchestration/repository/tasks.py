@@ -134,15 +134,29 @@ def enqueue_task(
     return row_to_task(row)
 
 
+# Every column row_to_task reads, with the two bulk payloads blanked.
+_STATE_COLUMNS = (
+    "id, run_id, task_type, status, priority, '{}' AS inputs_json, dependencies_json, "
+    "provenance_json, idempotency_key, budget_json, attempt, max_attempts, lease_owner, "
+    "lease_expires_at, NULL AS result_json, error, created_at, updated_at, started_at, "
+    "completed_at, attempts_json, attempt_started_at, available_at"
+)
+
+
 def list_tasks(
     run_id: str,
     *,
     db_path: str | None = None,
     conn: sqlite3.Connection | None = None,
+    payloads: bool = True,
 ) -> list[ScientificTask]:
+    """``payloads=False`` leaves inputs empty and result unset for callers that
+    only read queue state; decoding them costs tens of milliseconds per run.
+    """
+    columns = "*" if payloads else _STATE_COLUMNS
     with use_conn(conn, db_path) as active:
         rows = active.execute(
-            "SELECT * FROM scientific_tasks WHERE run_id=? ORDER BY created_at ASC",
+            f"SELECT {columns} FROM scientific_tasks WHERE run_id=? ORDER BY created_at ASC",
             (run_id,),
         ).fetchall()
     return [row_to_task(row) for row in rows]

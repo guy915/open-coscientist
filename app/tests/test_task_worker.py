@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 from typing import Any
 
@@ -600,3 +601,17 @@ async def test_idle_workers_back_off_and_wake_on_a_sibling_completion() -> None:
     worker.idle_seconds = 0.0
     await worker.idle(wake.event)
     assert worker.idle_seconds == 2 * task_worker.WorkerPolicy().poll_seconds
+
+
+def test_queue_state_reads_skip_task_payloads(isolated_db: str) -> None:
+    run = seed_run("Payload-free queue reads")
+    enqueue_task(run.id, "engine.node.generate", "generate:seed", db_path=isolated_db)
+    assert tasks.claim_task("worker", run_id=run.id, db_path=isolated_db) is not None
+    task_id = tasks.list_tasks(run.id, db_path=isolated_db)[0].id
+    assert lifecycle.complete_task(task_id, "worker", {"big": "x"}, db_path=isolated_db)
+
+    full = tasks.list_tasks(run.id, db_path=isolated_db)[0]
+    state = tasks.list_tasks(run.id, db_path=isolated_db, payloads=False)[0]
+
+    assert full.result == {"big": "x"}
+    assert state == dataclasses.replace(full, inputs={}, result=None)
