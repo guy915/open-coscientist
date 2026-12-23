@@ -24,6 +24,7 @@ from co_scientist.api.documents import router as documents_router
 from co_scientist.api.feedback_api import router as feedback_router
 from co_scientist.api.free_usage import router as free_usage_router
 from co_scientist.api.interviews import router as interviews_router
+from co_scientist.api.invalid_text import install_invalid_text_handlers
 from co_scientist.api.launch_admission import LaunchAdmissionMiddleware, paused_error_handler
 from co_scientist.api.launch_control_api import router as launch_control_router
 from co_scientist.api.logs_api import router as logs_router
@@ -390,6 +391,7 @@ async def enforce_run_ownership(request: Request, call_next: Any) -> Response:
 
 # Register CORS outside ownership so denied responses still carry the
 # appropriate CORS headers.
+install_invalid_text_handlers(app)
 app.add_exception_handler(StorageAdmissionError, storage_error_handler)
 app.add_middleware(RequestLimitsMiddleware)
 app.add_exception_handler(LaunchPausedError, paused_error_handler)

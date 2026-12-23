@@ -246,14 +246,26 @@ def delete_interview(interview_id: str, request: Request) -> dict[str, Any]:
 def add_interview_turn(
     interview_id: str, body: InterviewTurnRequest, request: Request
 ) -> StreamingResponse:
-    """Append a scientist answer and stream the Agent's next turn."""
+    """Append a scientist answer and stream the Agent's next turn.
+
+    A finished plan stays open to refinement until a run consumes it, as the
+    Agent's closing message promises. Refining reopens the interview with its
+    fields intact, so the next answer builds on the plan.
+    """
     interview = _owned_interview(interview_id, request)
     byok = _request_byok(request)
-    if interview["status"] != "active":
+    finished = interview["status"] == "completed"
+    if finished and store.run_id_for_interview(interview_id, str(interview["client_id"])):
+        raise HTTPException(status_code=409, detail="setup has already been consumed by a run")
+    if not finished and interview["status"] != "active":
         raise HTTPException(status_code=409, detail="interview is not active")
     with transaction() as conn:
         control = require_unpaused(conn=conn)
         _attach_documents(interview_id, body.document_ids, request, conn=conn)
+        if finished:
+            store.update_interview(
+                interview_id, interview["fields"], "Continue the interview.", conn=conn
+            )
         store.append_interview_turn(interview_id, NewInterviewTurn("user", body.content), conn=conn)
     log_chat_turn("user", body.content, owner=client_id(request))
     return _interview_stream(interview_id, byok, control=control)

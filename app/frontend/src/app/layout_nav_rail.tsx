@@ -201,6 +201,7 @@ function RailSettingsControl({
         icon="settings"
         open={open}
         expanded={activePanel === 'settings'}
+        hideTooltip={activePanel === 'settings'}
         onClick={() => onTogglePanel('settings')}
       />
       <Menu

@@ -20,6 +20,7 @@ from tests._llm_fake_backend import install_completion_backend
 
 from ._client import make_client
 from ._interviews_helpers import (
+    InterviewFields,
     _antibiotic_responses,
     _fake_stream,
     _interview_payload,
@@ -237,6 +238,47 @@ def test_a_completed_interview_seeds_its_run_and_links_the_chat_to_it(
     assert reopened["fields"] == payload["fields"]
     assert reopened["run_id"] == run_payload["id"]
     assert other == []
+
+
+def test_a_finished_plan_can_be_refined_until_a_run_consumes_it(
+    isolated_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refined = _response(
+        "The narrowed goal is ready.",
+        InterviewFields(
+            focus=["Efflux-pump regulation"],
+            preferences=["Use human cells only"],
+            title="Restoring Antibiotic Susceptibility",
+            completed=True,
+        ),
+    )
+    question = _response("Which cells should the study use?")
+    _patch_model_sequence(monkeypatch, [*_antibiotic_responses(), question, refined])
+    answer = interviews_model._call_interview_model
+    seen: list[dict[str, Any]] = []
+
+    async def recording_model(interview: dict[str, Any], *sinks: Any) -> dict[str, Any]:
+        seen.append(interview)
+        return await answer(interview, *sinks)
+
+    monkeypatch.setattr(interviews_model, "_call_interview_model", recording_model)
+    headers = {"X-Client-ID": "scientist-a"}
+    with TestClient(app) as client:
+        interview_id, _created, _second, final = _run_antibiotic_interview(client, headers)
+        reopened = _interview_payload(_send_turn(client, headers, interview_id, "Narrow it."))
+        payload = _interview_payload(
+            _send_turn(client, headers, interview_id, "Use human cells only.")
+        )
+        run = _create_run(client, "placeholder", headers=headers, interview_id=interview_id)
+        late = _send_turn(client, headers, interview_id, "One more change.")
+
+    assert reopened["status"] == "active"
+    # The Agent refines the finished plan, not an empty one.
+    assert seen[3]["fields"] == _interview_payload(final)["fields"]
+    assert payload["status"] == "completed"
+    assert payload["fields"]["preferences"] == ["Use human cells only"]
+    assert run.status_code == 200
+    assert late.status_code == 409
 
 
 def test_anthropic_preflight_keeps_intake_instructions_through_persistence_and_run_creation(

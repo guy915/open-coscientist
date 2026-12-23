@@ -312,8 +312,8 @@ export function ReportList({title, values}: {title: string; values: string[]}) {
     <section className="cosci-report-list">
       <h3 className={REPORT_H4_CLASSES}>{title}:</h3>
       <ul className={REPORT_LIST_CLASSES}>
-        {values.map(value => (
-          <li key={value}>{capitalizeTerm(value)}</li>
+        {values.map((value, index) => (
+          <li key={index}>{capitalizeTerm(value)}</li>
         ))}
       </ul>
     </section>

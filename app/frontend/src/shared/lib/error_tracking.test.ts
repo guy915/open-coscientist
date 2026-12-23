@@ -8,6 +8,7 @@ interface Options {
   dataCollection: BrowserOptions['dataCollection'];
   maxBreadcrumbs: number;
   tracesSampleRate: number;
+  traceLifecycle: string;
   beforeBreadcrumb: (breadcrumb: unknown) => unknown;
   beforeSend: (event: ErrorEvent, hint: {attachments: unknown[]}) => unknown;
 }
@@ -127,6 +128,7 @@ describe('private error tracking', () => {
     });
     expect(options.maxBreadcrumbs).toBe(0);
     expect(options.tracesSampleRate).toBe(0);
+    expect(options.traceLifecycle).toBe('static');
     for (const category of [
       'console',
       'navigation',

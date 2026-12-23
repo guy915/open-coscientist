@@ -18,13 +18,14 @@ const ARMED_MS = 4_000;
 
 // A stale-status 409 means the run already ended; refreshing removes the
 // control without reporting an error.
-async function stopRun(runId: string): Promise<void> {
+async function stopRun(runId: string): Promise<boolean> {
   try {
     await cancelRun(runId);
+    return true;
   } catch (error) {
-    if (!(error instanceof HttpError && error.status === 409)) {
-      logUiError('Failed to stop the run', String(error));
-    }
+    if (error instanceof HttpError && error.status === 409) return true;
+    logUiError('Failed to stop the run', String(error));
+    return false;
   } finally {
     window.dispatchEvent(new Event(RUNS_CHANGED_EVENT));
   }
@@ -33,11 +34,13 @@ async function stopRun(runId: string): Promise<void> {
 function useArmedStop(runId: string | undefined) {
   const [armed, setArmed] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [failed, setFailed] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
   // Disarm on run changes so confirmation cannot transfer to the wrong session.
   useEffect(() => {
     setArmed(false);
+    setFailed(false);
     return () => window.clearTimeout(timer.current);
   }, [runId]);
 
@@ -49,19 +52,29 @@ function useArmedStop(runId: string | undefined) {
       return;
     }
     setStopping(true);
-    await stopRun(id);
+    setFailed(!(await stopRun(id)));
     setStopping(false);
     setArmed(false);
   }
 
-  return {armed, stopping, activate};
+  return {armed, stopping, failed, activate};
 }
 
-function stopFace(armed: boolean): {
+function stopFace(
+  armed: boolean,
+  failed: boolean,
+): {
   label: string;
   tooltip: string;
   icon: IconName;
 } {
+  if (failed && !armed) {
+    return {
+      label: 'Stop failed, try again',
+      tooltip: 'The run may still be working',
+      icon: 'warning',
+    };
+  }
   return armed
     ? {
         label: 'Confirm stop',
@@ -84,7 +97,7 @@ export function CancelRunControl({
   runId: string | undefined;
   status: RunStatus | undefined;
 }) {
-  const {armed, stopping, activate} = useArmedStop(runId);
+  const {armed, stopping, failed, activate} = useArmedStop(runId);
   const [resume, setResume] = useState<{
     runId: string;
     status: RunStatus;
@@ -127,7 +140,7 @@ export function CancelRunControl({
     resume?.runId === runId && resume.status === status && resume.canResume;
   if (!canStop && !canResume) return null;
 
-  const face = stopFace(armed);
+  const face = stopFace(armed, failed);
   return (
     <>
       {canResume && resume && (

@@ -139,6 +139,7 @@ function MobileIdeaView({
             reviews={reviews}
             matches={matches}
             claimEvidence={claimEvidence}
+            hypotheses={sorted}
           />
         </>
       ) : (
@@ -190,6 +191,7 @@ function DesktopIdeaSplit({
           reviews={reviews}
           matches={matches}
           claimEvidence={claimEvidence}
+          hypotheses={sorted}
         />
         <SectionsRail />
       </div>

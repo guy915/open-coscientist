@@ -1,5 +1,4 @@
 import {
-  type RunCriterion,
   type RunWithSummary,
   type SafetyDecision,
   isTerminalStatus,
@@ -12,6 +11,7 @@ import {
   FOCUS_OPTIONS,
   TIER_OPTIONS,
   attributeDisplayString,
+  criterionDisplayString,
   runOptionLabel,
 } from '@/shared/lib/run_spec';
 import {
@@ -19,28 +19,30 @@ import {
   ReportDocument,
   ReportList,
 } from './run_detail_shell';
+import {DOCUMENT_ACCEPT} from '@/shared/lib/document_types';
 import {errorMessage} from '@/shared/lib/errors';
+import {capitalizeTerm} from '@/shared/lib/text';
 
 function goalDetailsLists(setup: RunWithSummary['config']['setup']): {
   requirements: string[];
   attributes: string[];
-  criteria: RunCriterion[];
+  criteria: string[];
 } {
   if (!setup) return {requirements: [], attributes: [], criteria: []};
   return {
     requirements: setup.requirements,
     attributes: setup.attributes.map(attributeDisplayString),
-    criteria: setup.criteria,
+    criteria: setup.criteria.map(criterionDisplayString),
   };
 }
 
 function specRunLabels(run: RunWithSummary | null): {
-  title: string;
+  title: string | null;
   tier: string;
   focus: string;
 } {
   return {
-    title: run?.title || 'Optional',
+    title: run?.title || null,
     tier: runOptionLabel(TIER_OPTIONS, run?.config.tier, 'Standard'),
     focus: runOptionLabel(FOCUS_OPTIONS, run?.config.focus, 'Balance'),
   };
@@ -69,22 +71,18 @@ function SpecFields({run}: {run: RunWithSummary | null}) {
       </p>
       <ReportList title="Focus Area" values={attributes} />
       <ReportList title="Preferences" values={requirements} />
-      <p>
-        <strong>Title:</strong> {title}
-      </p>
+      <ReportList title="Criteria" values={criteria} />
+      {title && (
+        <p>
+          <strong>Title:</strong> {title}
+        </p>
+      )}
       <p>
         <strong>Run type:</strong> {tier}
       </p>
       <p>
         <strong>Focus:</strong> {focus}
       </p>
-      {criteria.length > 0 && (
-        <p>
-          <strong>Reconstruction provenance:</strong> Legacy criteria are
-          retained in the stored run but are not part of the four-field Agent
-          interview contract.
-        </p>
-      )}
     </>
   );
 }
@@ -113,10 +111,6 @@ export function RunSpecificationsView({
   );
 }
 
-const UPLOAD_ACCEPT =
-  '.pdf,.txt,.md,.csv,.json,application/pdf,text/plain,text/markdown,' +
-  'text/csv,application/json';
-
 interface UploadCallbacks {
   setBusy: (busy: boolean) => void;
   setStatus: (status: string | null) => void;
@@ -140,7 +134,7 @@ async function uploadCorpusFile(
     );
     callbacks.onChanged();
   } catch (error) {
-    callbacks.setStatus(errorMessage(error));
+    callbacks.setStatus(capitalizeTerm(errorMessage(error)));
   } finally {
     callbacks.setBusy(false);
   }
@@ -163,15 +157,15 @@ function PrivateCorpusUpload({
     <section className="mt-8 border-t border-cosci-border pt-5">
       <h3 className={REPORT_H3_CLASSES}>Private research sources</h3>
       <p>
-        Upload a PDF or UTF-8 text, Markdown, CSV, or JSON document. It remains
+        Upload a PDF, image, text, Markdown, CSV, or JSON document. It remains
         scoped to this run and is indexed for subsequent scientific tasks.
       </p>
-      <label className="mt-3 inline-flex cursor-pointer rounded-full border border-cosci-border px-4 py-2 text-sm hover:bg-cosci-hover">
+      <label className="mt-3 inline-flex cursor-pointer rounded-full border border-cosci-border px-4 py-2 text-sm hover:bg-cosci-hover has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-th-ring">
         {busy ? 'Indexing…' : 'Upload document'}
         <input
           type="file"
           className="sr-only"
-          accept={UPLOAD_ACCEPT}
+          accept={DOCUMENT_ACCEPT}
           disabled={busy || !runId}
           onChange={event => void upload(event)}
         />
@@ -183,6 +177,14 @@ function PrivateCorpusUpload({
       )}
     </section>
   );
+}
+
+// A report that passes carries no reason of its own.
+function summaryText(summary: SafetyDecision): string {
+  if (summary.reason.trim()) return summary.reason;
+  return summary.decision === 'allow'
+    ? 'The final report passed the safety check.'
+    : 'No reason was recorded.';
 }
 
 // Audit human-review decisions only; approval stays an API operation because
@@ -199,7 +201,7 @@ function SafetyReviewSection({decisions}: {decisions: SafetyDecision[]}) {
   return (
     <section className="mt-8 border-t border-cosci-border pt-5">
       <h3 className={REPORT_H3_CLASSES}>Safety audit</h3>
-      {summary && <p className="mb-5">{summary.reason}</p>}
+      {summary && <p className="mb-5">{summaryText(summary)}</p>}
       {reviewable.map(decision => (
         <div key={decision.id} className="mb-5">
           {decision.stage === 'hypothesis' && decision.decision === 'hold' ? (

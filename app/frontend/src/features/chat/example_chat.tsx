@@ -92,7 +92,9 @@ export function ExampleChat() {
       />
       <article className="mx-auto w-full max-w-3xl box-border px-6 py-8 leading-relaxed text-th-fg wrap-anywhere">
         <nav aria-label="Example chat">
-          <Link to="/">Research workspace</Link>
+          <Link to="/" className="text-th-primary">
+            Research workspace
+          </Link>
         </nav>
         <h1 className="mt-6 text-3xl font-medium">{example.heading}</h1>
         <h2 className="mt-6 text-xl font-medium">Research goal</h2>

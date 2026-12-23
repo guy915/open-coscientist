@@ -335,9 +335,11 @@ function confirmedSpecTimelineItems({
           onTierChange={() => undefined}
           onFieldsChange={() => undefined}
           onCancel={() => undefined}
-          onRetry={() => {
-            stageDraftSpec(confirmed.spec);
-          }}
+          // A plan that already runs is a record; only a cancelled run frees
+          // it to be set up again.
+          onRetry={
+            status === 'cancelled' ? () => stageDraftSpec(confirmed.spec) : null
+          }
           onStart={
             canContinueLinkedDraft
               ? () => void handleStartRun()
