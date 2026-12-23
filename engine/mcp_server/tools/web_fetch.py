@@ -108,6 +108,9 @@ def extract_text_from_html(html: str, max_chars: int = 50_000) -> str:
     if not text.strip():
         # Div-only pages need a flat-text fallback instead of empty content.
         text = root.get_text(separator="\n", strip=True)
+    if not text.strip():
+        # A lone title would displace the search snippet as the page's text.
+        return ""
 
     title = soup.title.get_text(strip=True) if soup.title else ""
     if title:

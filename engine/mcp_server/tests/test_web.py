@@ -665,3 +665,15 @@ async def test_search_web_clamps_its_limits(
     params = client.calls[0][1]
     assert params["count"] == count
     assert params.get("freshness") == freshness
+
+
+async def test_a_page_with_only_a_title_has_no_text(
+    monkeypatch: pytest.MonkeyPatch, resolve_to: Any
+) -> None:
+    resolve_to(_PUBLIC)
+    page = b"<html><title>App</title><body></body></html>"
+    stub_responses(monkeypatch, _page(200, page, "text/html"))
+
+    result = await read_url("https://example.com/a")
+
+    assert result["records"][0]["content"] == ""

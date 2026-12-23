@@ -74,6 +74,7 @@ def normalize_works(data: dict[str, Any], max_papers: int) -> dict[str, Any]:
             "year": work.get("publication_year"),
             "abstract": _reconstruct_abstract(work.get("abstract_inverted_index")),
             "url": landing_page or work.get("doi") or raw_id,
+            "doi": str(work.get("doi") or "").removeprefix("https://doi.org/") or None,
             "source": "openalex",
             "cited_by_count": work.get("cited_by_count", 0),
             "publication_date": work.get("publication_date"),

@@ -322,9 +322,21 @@ def _parse_content_from_dict(result: dict[str, Any]) -> str | None:
 
 
 def parse_content_result(result: Any) -> str | None:
-
+    content: str | None
     if isinstance(result, str):
-        return _parse_content_from_string(result)
-    if isinstance(result, dict):
-        return _parse_content_from_dict(result)
-    return str(result) if result else None
+        content = _parse_content_from_string(result)
+    elif isinstance(result, dict):
+        content = _parse_content_from_dict(result)
+    else:
+        content = str(result) if result else None
+    return None if content is None or _is_placeholder(content) else content
+
+
+def _is_placeholder(content: str) -> bool:
+    """read_url answers an unreadable page with a one-line note for the model;
+    stored as full text it would displace the paper's abstract."""
+    return (
+        content.startswith(("[error: ", "[note: "))
+        and content.endswith("]")
+        and "\n" not in content
+    )
