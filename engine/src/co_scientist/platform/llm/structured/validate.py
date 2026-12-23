@@ -5,8 +5,8 @@ import re
 from collections.abc import Callable
 from typing import Any, Literal, NoReturn, overload
 
-import jsonschema
-from jsonschema.exceptions import ValidationError
+from jsonschema.exceptions import ValidationError, best_match
+from jsonschema.validators import validator_for
 
 from co_scientist.core.exceptions import ResponseParseError
 from co_scientist.platform.llm.failure_log import diagnostic_extra
@@ -357,14 +357,16 @@ def validate_json_schema(result: dict[str, Any], json_schema: dict[str, Any] | N
     # Accept bare schemas and response-format wrappers.
     actual_schema = json_schema.get("schema", json_schema)
 
-    try:
-        jsonschema.validate(instance=result, schema=actual_schema)
+    # jsonschema.validate also re-checks the schema against its meta-schema on
+    # every call, which costs far more than validating the answer.
+    error = best_match(validator_for(actual_schema)(actual_schema).iter_errors(result))
+    if error is None:
         logger.debug("JSON schema validation passed")
-    except ValidationError as e:
-        # The retry boundary warns with the attempt number; warning here would
-        # duplicate it.
-        logger.debug("JSON schema validation failed (path depth=%s)", len(e.path))
-        raise
+        return
+    # The retry boundary warns with the attempt number; warning here would
+    # duplicate it.
+    logger.debug("JSON schema validation failed (path depth=%s)", len(error.path))
+    raise error
 
 
 # Optional enhancements may degrade; foundational generation/planning must fail
