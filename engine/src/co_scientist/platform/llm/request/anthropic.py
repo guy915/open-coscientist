@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import functools
 import os
+import ssl
 from copy import deepcopy
 from typing import Any, cast
 
@@ -129,6 +131,14 @@ def is_usage_limit(error: BaseException) -> bool:
     return USAGE_LIMIT_MARKER in f"{error} {getattr(response, 'text', '')}".lower()
 
 
+@functools.cache
+def _tls_context() -> ssl.SSLContext:
+    """Loading the CA bundle costs milliseconds of event loop per client. A
+    context, unlike a client, is safe to share across event loops.
+    """
+    return httpx.create_ssl_context(trust_env=False)
+
+
 async def require_prompt_fits(request: dict[str, Any], path: str) -> int:
     require_credit_available(path)
     key = os.getenv("ANTHROPIC_API_KEY")
@@ -137,7 +147,7 @@ async def require_prompt_fits(request: dict[str, Any], path: str) -> int:
     request["api_key"] = key
     # This metadata endpoint is free and has a separate rate limit. It never
     # creates a model response or runs under a database writer.
-    async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=15, verify=_tls_context()) as client:
         response = await client.post(
             f"{API_BASE}/v1/messages/count_tokens",
             headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
