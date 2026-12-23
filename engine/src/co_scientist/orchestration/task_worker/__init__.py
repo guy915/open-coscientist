@@ -73,6 +73,24 @@ class WorkerPolicy:
     lease_seconds: float = 300.0
 
 
+# An idle worker doubles its wait up to this; a sibling finishing a task wakes
+# it at once. Each poll opens two connections, so a flat 50 ms costs real CPU.
+_IDLE_POLL_MAX_SECONDS = 1.0
+
+
+class _CohortWake:
+    """One-shot event replaced on each signal, so a waiter that captured it
+    before polling cannot miss a completion.
+    """
+
+    def __init__(self) -> None:
+        self.event = asyncio.Event()
+
+    def notify(self) -> None:
+        self.event.set()
+        self.event = asyncio.Event()
+
+
 # Long rate-limit parks use bounded slower polling, preserving due-time
 # responsiveness without constant store queries.
 _PARKED_POLL_SECONDS = 15.0
@@ -245,27 +263,41 @@ async def run_once(
         return True
 
 
-async def _cohort_worker_step(
-    run_id: str,
-    worker_id: str,
-    policy: WorkerPolicy,
-) -> bool:
+@dataclass
+class _CohortWorker:
+    run_id: str
+    worker_id: str
+    policy: WorkerPolicy
+    wake: _CohortWake
+    idle_seconds: float = 0.0
+
+    async def idle(self, seen: asyncio.Event) -> None:
+        delay = self.idle_seconds or self.policy.poll_seconds
+        self.idle_seconds = min(delay * 2, max(self.policy.poll_seconds, _IDLE_POLL_MAX_SECONDS))
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(seen.wait(), timeout=delay)
+
+
+async def _cohort_worker_step(worker: _CohortWorker) -> bool:
     """Keep workers alive for sibling leases and future-due queued work;
     read-only existence probes avoid growing per-tick row decoding.
     """
     if inflight.shutting_down():
         return False
-    db_path = policy.db_path
+    run_id, db_path = worker.run_id, worker.policy.db_path
+    seen = worker.wake.event
     claimable, active_lease, parked_until = store.cohort_poll(run_id, db_path=db_path)
     if claimable and await run_once(
-        worker_id,
+        worker.worker_id,
         run_id=run_id,
         db_path=db_path,
-        lease_seconds=policy.lease_seconds,
+        lease_seconds=worker.policy.lease_seconds,
     ):
+        worker.idle_seconds = 0.0
+        worker.wake.notify()
         return True
     if claimable or active_lease:
-        await asyncio.sleep(policy.poll_seconds)
+        await worker.idle(seen)
         return True
     if parked_until is not None:
         # Future-due rate-limit parks keep the cohort alive; exiting would
@@ -305,11 +337,14 @@ async def run_run_worker_pool(
     if worker_count < 1:
         raise ValueError("worker_count must be positive")
 
+    wake = _CohortWake()
+
     async def _worker(index: int) -> None:
         worker_id = f"{worker_prefix}.{_PROCESS_TAG}:{index}"
         with _process_worker_ids_lock:
             _process_worker_ids.add(worker_id)
-        while await _cohort_worker_step(run_id, worker_id, policy):
+        worker = _CohortWorker(run_id, worker_id, policy, wake)
+        while await _cohort_worker_step(worker):
             continue
 
     await asyncio.gather(*(_worker(index) for index in range(worker_count)))

@@ -40,6 +40,8 @@ class TaskCommit:
     current_seq: int
     db_path: str | None
     steering_ids: tuple[int, ...] = ()
+    # Fan-out items this commit folds into the checkpoint.
+    spent_item_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -459,6 +461,7 @@ def _save_state_and_enqueue(
         successor_task = _enqueue_node_portfolio(task, state, successor, successor_type, conn)
         _ack_consumed_steering(commit, conn, state)
         retrieval.save_run_metrics(task.run_id, _metrics_snapshot(state), conn=conn)
+        tasks.discard_item_payloads(commit.spent_item_ids, conn)
     return checkpoint_seq, successor_task.id
 
 
