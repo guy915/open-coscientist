@@ -209,3 +209,34 @@ def test_every_idea_is_owed_an_odd_number_of_matches() -> None:
     from co_scientist.core.constants import TOURNAMENT_MIN_MATCHES_PER_HYPOTHESIS
 
     assert TOURNAMENT_MIN_MATCHES_PER_HYPOTHESIS % 2 == 1
+
+
+async def test_a_tied_debate_stores_reasoning_that_argues_for_its_winner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The last turn used to supply the stored reasoning and confidence even
+    when it voted for the idea that lost the tally."""
+    # Presentation alternates, so these raw picks are canonical votes a, a, b, b.
+    raw = iter(["a", "b", "b", "a"])
+    turn = iter(range(1, 5))
+
+    async def fake(*, prompt: str, **_: Any) -> dict[str, Any]:
+        return make_ranking_response(
+            next(raw), decision_summary=f"turn {next(turn)}", confidence_level="High"
+        )
+
+    monkeypatch.setattr(ranking_debate, "call_llm_json", fake)
+    ctx = ranking_debate._DebateContext(
+        _hyp(text="first TXT", id="h-1"),
+        _hyp(text="second TXT", id="h-2"),
+        "goal",
+        "test/model",
+        matchup_index=0,
+    )
+
+    winner, response = await ranking_debate.judge_matchup(ctx, debate_turns=4)
+
+    # A tied tally falls back to the position-balanced pick, which is "a" here.
+    assert response["consensus_votes"] == ["a", "a", "b", "b"]
+    assert winner == "a"
+    assert response["decision_summary"] == "turn 2"

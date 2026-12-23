@@ -1,5 +1,6 @@
 import json
 import logging
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -279,10 +280,14 @@ class PubmedSource(_EntrezClient):
         """
         validate_paper_count(max_papers, MAX_FULLTEXT_PAPERS)
         shared_dir, _run_dir = self._prepare_run_directories(slug, run_id)
-        paper_ids = self.pubmed_search_ids(
-            query,
-            retmax=max_papers * 3,
-            recency_years=recency_years,
+        # esearch blocks and paces with time.sleep; on the loop it stalls every tool.
+        paper_ids = await entrez_worker(
+            partial(
+                self.pubmed_search_ids,
+                query,
+                retmax=max_papers * 3,
+                recency_years=recency_years,
+            )
         )
         paper_ids = list(
             dict.fromkeys(paper_id for paper_id in paper_ids if _is_valid_pubmed_id(paper_id))

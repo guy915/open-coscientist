@@ -178,19 +178,25 @@ def _unsettled_assumptions(review: object) -> list[str]:
 _MAX_HYPOTHESIS_QUERIES = LITERATURE_REVIEW_MAX_QUERIES
 
 
-async def _hypothesis_search_queries(state: WorkflowState, hypothesis: Hypothesis) -> list[str]:
+async def plan_hypothesis_queries(
+    state: WorkflowState, hypothesis: Hypothesis
+) -> tuple[list[str], int]:
     """Keyword backends AND terms, so whole-goal/claim prose would match
-    nothing."""
+    nothing. The count is the model calls spent, for run accounting."""
     # Without MCP, keyword queries still ground against the existing corpus.
     if not state.get("mcp_available") and not state.get("articles"):
-        return []
+        return [], 0
     result = await _call_hypothesis_query_llm(state, hypothesis)
     if result is None:
-        return []
+        return [], 1
     queries = [
         " ".join(str(query).split()) for query in result.get("queries") or [] if str(query).strip()
     ]
-    return queries[:_MAX_HYPOTHESIS_QUERIES]
+    return queries[:_MAX_HYPOTHESIS_QUERIES], 1
+
+
+async def _hypothesis_search_queries(state: WorkflowState, hypothesis: Hypothesis) -> list[str]:
+    return (await plan_hypothesis_queries(state, hypothesis))[0]
 
 
 async def _call_hypothesis_query_llm(

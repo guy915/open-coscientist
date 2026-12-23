@@ -5,8 +5,8 @@ import re
 from collections.abc import Callable
 from typing import Any, Literal, NoReturn, overload
 
-import jsonschema
-from jsonschema.exceptions import ValidationError
+from jsonschema.exceptions import ValidationError, best_match
+from jsonschema.validators import validator_for
 
 from co_scientist.core.exceptions import ResponseParseError
 from co_scientist.platform.llm.failure_log import diagnostic_extra
@@ -287,6 +287,18 @@ def _try_direct_parse(json_str: str) -> dict[str, Any] | None:
     return result if isinstance(result, dict) else None
 
 
+def outermost_object(text: str) -> dict[str, Any] | None:
+    """Drops prose around an answer. A truncated object never parses this way,
+    so unlike the major repairs it is safe before the final attempt.
+    """
+    try:
+        span = text[text.index("{") : text.rindex("}") + 1]
+        found = json.loads(_fix_invalid_escapes(span), strict=False)
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
 def attempt_json_repair(
     json_str: str, allow_major_repairs: bool = False
 ) -> tuple[dict[str, Any] | None, bool]:
@@ -345,14 +357,16 @@ def validate_json_schema(result: dict[str, Any], json_schema: dict[str, Any] | N
     # Accept bare schemas and response-format wrappers.
     actual_schema = json_schema.get("schema", json_schema)
 
-    try:
-        jsonschema.validate(instance=result, schema=actual_schema)
+    # jsonschema.validate also re-checks the schema against its meta-schema on
+    # every call, which costs far more than validating the answer.
+    error = best_match(validator_for(actual_schema)(actual_schema).iter_errors(result))
+    if error is None:
         logger.debug("JSON schema validation passed")
-    except ValidationError as e:
-        # The retry boundary warns with the attempt number; warning here would
-        # duplicate it.
-        logger.debug("JSON schema validation failed (path depth=%s)", len(e.path))
-        raise
+        return
+    # The retry boundary warns with the attempt number; warning here would
+    # duplicate it.
+    logger.debug("JSON schema validation failed (path depth=%s)", len(error.path))
+    raise error
 
 
 # Optional enhancements may degrade; foundational generation/planning must fail
@@ -414,11 +428,49 @@ def reshape_json_output(obj: Any, schema: Any, _path: str = "") -> None:
     if not isinstance(obj, dict) or not isinstance(schema, dict):
         return
     props = schema.get("properties", {})
+    if not _path:
+        _unwrap_envelope(obj, schema, props)
     _reshape_object_fields(obj, schema, props)
     for key, value in obj.items():
         if key in props:
             field_path = f"{_path}.{key}" if _path else key
             obj[key] = _reshape_value(value, props[key], field_path)
+
+
+def _unwrap_envelope(obj: dict[str, Any], schema: dict[str, Any], props: dict[str, Any]) -> None:
+    """A wrapped answer would otherwise be dropped as an unknown field and
+    backfilled into an empty one that validates.
+    """
+    if len(obj) != 1 or schema.get("additionalProperties") is not False:
+        return
+    ((key, inner),) = obj.items()
+    if key not in props and isinstance(inner, dict) and inner.keys() & props.keys():
+        obj.clear()
+        obj.update(inner)
+
+
+def _enum_key(value: str) -> str:
+    return re.sub(r"[\s_-]+", "_", value.strip()).casefold()
+
+
+def _reshape_scalar(value: Any, schema: dict[str, Any]) -> Any:
+    """Spelling and type slips with one reading; anything else still fails."""
+    kind = schema.get("type")
+    choices = schema.get("enum")
+    if isinstance(value, str):
+        if choices and value not in choices:
+            found = [c for c in choices if isinstance(c, str) and _enum_key(c) == _enum_key(value)]
+            return found[0] if len(found) == 1 else value
+        if kind == "boolean" and value.strip().lower() in ("true", "false"):
+            return value.strip().lower() == "true"
+        if kind == "integer" and re.fullmatch(r"-?\d{1,9}", value.strip()):
+            return int(value)
+    elif kind == "string" and not choices:
+        if value is None:
+            return ""
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return str(value)
+    return value
 
 
 def _reshape_object_fields(
@@ -435,6 +487,7 @@ def _reshape_object_fields(
 def _reshape_value(value: Any, schema: Any, field_path: str) -> Any:
     if not isinstance(schema, dict):
         return value
+    value = _reshape_scalar(value, schema)
     if schema.get("type") == "array" and isinstance(value, dict) and len(value) == 1:
         enclosed = next(iter(value.values()))
         if isinstance(enclosed, list):
@@ -475,12 +528,19 @@ def _truncate_string_value(value: str, max_length: Any, field_path: str) -> str:
     return truncated
 
 
+def _clip_error(message: str) -> str:
+    """A type error quotes the whole offending value; the reason is at the end."""
+    if len(message) <= 600:
+        return message
+    return f"{message[:300]} ... {message[-250:]}"
+
+
 def _validation_feedback(error: ValidationError) -> str:
     error_path = ".".join(str(p) for p in error.path) if error.path else "root"
     return (
         "\n\n--- VALIDATION ERROR FROM PREVIOUS"
         " ATTEMPT ---\n"
-        f"Error: {error.message}\n"
+        f"Error: {_clip_error(error.message)}\n"
         f"Location: {error_path}\n"
         "Please ensure your JSON output strictly"
         " matches the required schema structure.\n"

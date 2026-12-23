@@ -51,7 +51,7 @@ def _apply_supervisor_queue_actions(
     actions: list[dict[str, Any]],
     conn: sqlite3.Connection,
 ) -> None:
-    candidates = tasks.list_tasks(run_id, conn=conn)
+    candidates = tasks.list_tasks(run_id, conn=conn, payloads=False)
     known_ids = {task.id for task in candidates}
     for action in actions[:8]:
         task_id = str(action.get("task_id") or "")
@@ -96,7 +96,7 @@ def _durable_queue_snapshot(run_id: str, db_path: str | None) -> list[dict[str, 
             "dependencies": list(task.dependencies),
             "error": task.error,
         }
-        for task in tasks.list_tasks(run_id, db_path=db_path)[-100:]
+        for task in tasks.list_tasks(run_id, db_path=db_path, payloads=False)[-100:]
         if task.status in {"queued", "leased", "paused", "failed"}
     ]
 
@@ -194,7 +194,7 @@ def _cancel_stale_planned_chain(
     """
     from co_scientist.orchestration.engine_tasks.support import NODE_TASK_PREFIX
 
-    candidates = tasks.list_tasks(task.run_id, conn=conn)
+    candidates = tasks.list_tasks(task.run_id, conn=conn, payloads=False)
     _cancel_downstream(candidates, {task.id}, keep_type, NODE_TASK_PREFIX, conn)
 
 
@@ -205,7 +205,7 @@ def cancel_downstream_portfolio_chain(task: ScientificTask, db_path: str | None)
     from co_scientist.orchestration.engine_tasks.support import NODE_TASK_PREFIX
 
     with db.transaction(db_path) as conn:
-        candidates = tasks.list_tasks(task.run_id, conn=conn)
+        candidates = tasks.list_tasks(task.run_id, conn=conn, payloads=False)
         _cancel_downstream(candidates, {task.id}, None, NODE_TASK_PREFIX, conn)
 
 

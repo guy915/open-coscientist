@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Any
 
 from co_scientist.platform.retrieval.evidence.article_support import (
     _metadata_is_retracted,
+    present_value,
 )
 
 logger = logging.getLogger(__name__)
@@ -155,25 +156,32 @@ def _rank_search_results(
     )
 
 
+def _identity_keys(metadata: dict[str, Any]) -> list[str]:
+    """PubMed and Europe PMC end titles with a period and bracket translated
+    ones; OpenAlex and arXiv do neither."""
+    title = " ".join(str(metadata.get("title") or "").casefold().split()).strip(" .[]")
+    doi = str(present_value(metadata.get("doi")) or "").strip().lower()
+    return [f"{kind}:{value}" for kind, value in (("title", title), ("doi", doi)) if value]
+
+
 def _duplicate_owner_id(
     paper_id: str,
     metadata: Any,
     deduplicate: bool,
-    seen_titles: dict[str, str],
+    owners: dict[str, str],
 ) -> str | None:
-    """Sources use different IDs for one paper; title joins them. Preserve
-    first-owner metadata/provenance while adding duplicate ranks."""
+    """Sources use different IDs for one paper; title or DOI joins them.
+    Preserve first-owner metadata/provenance while adding duplicate ranks."""
     if not deduplicate or not isinstance(metadata, dict):
         return None
-    title = str(metadata.get("title") or "").lower().strip()
-    if not title:
+    keys = _identity_keys(metadata)
+    owner_id = next((owners[key] for key in keys if key in owners), None)
+    for key in keys:
+        owners.setdefault(key, owner_id or paper_id)
+    if owner_id is None or owner_id == paper_id:
         return None
-    owner_id = seen_titles.get(title)
-    if owner_id is not None:
-        logger.debug("Duplicate title, folding into %s: %s...", owner_id, title[:60])
-        return owner_id
-    seen_titles[title] = paper_id
-    return None
+    logger.debug("Duplicate paper, folding %s into %s", paper_id, owner_id)
+    return owner_id
 
 
 def merge_search_results(
@@ -182,13 +190,13 @@ def merge_search_results(
 ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     all_paper_metadata: dict[str, dict[str, Any]] = {}
     paper_source_map: dict[str, str] = {}
-    seen_titles: dict[str, str] = {}
+    owners: dict[str, str] = {}
 
     raw_rrf_scores: dict[str, float] = {}
 
     for source_tool_id, results in source_results:
         for position, (paper_id, metadata) in enumerate(results.items()):
-            owner_id = _duplicate_owner_id(paper_id, metadata, deduplicate, seen_titles)
+            owner_id = _duplicate_owner_id(paper_id, metadata, deduplicate, owners)
             if owner_id is None:
                 all_paper_metadata[paper_id] = metadata
 

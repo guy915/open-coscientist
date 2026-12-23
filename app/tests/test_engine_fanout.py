@@ -99,6 +99,9 @@ async def _run_review_children_and_aggregate(run_id: str, db_path: str) -> None:
     assert aggregate is not None
     aggregate_result = await aggregates.execute_review_aggregate(aggregate, db_path=db_path)
     assert aggregate_result["successful_reviews"] == 5
+    absorbed = store.get_task(first.id, db_path=db_path)
+    assert absorbed is not None and absorbed.result == {"absorbed": True}
+    assert absorbed.inputs == first.inputs
     assert lifecycle.complete_task(aggregate.id, "aggregate", aggregate_result, db_path=db_path)
 
 

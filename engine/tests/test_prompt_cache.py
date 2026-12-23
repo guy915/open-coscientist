@@ -121,8 +121,8 @@ async def test_real_sdk_preserves_boundary_markers_thinking_and_cache_write_cost
         prompt[: prompt.run_end],
         prompt[prompt.run_end : prompt.item_end],
     ]
-    assert [b["cache_control"] for b in blocks[:2]] == [{"type": "ephemeral", "ttl": "5m"}] * 2
-    assert "cache_control" not in blocks[2]
+    assert blocks[0]["cache_control"] == {"type": "ephemeral", "ttl": "5m"}
+    assert not any("cache_control" in block for block in blocks[1:])
     usage = extract_token_usage(response)
     assert (usage.prompt_tokens, usage.cached_prompt_tokens, usage.cache_write_tokens) == (
         2000,
@@ -282,7 +282,7 @@ def test_azure_write_count_reaches_general_usage_and_additive_cost() -> None:
 def test_too_many_breakpoints_refuse_before_dispatch() -> None:
     from co_scientist.core.exceptions import ProviderAdmissionError
 
-    request = {"messages": [{"role": "user", "content": _prompt()}] * 3}
+    request = {"messages": [{"role": "user", "content": _prompt()}] * 5}
     with pytest.raises(ProviderAdmissionError, match="Too many"):
         apply_prompt_cache(request, HAIKU)
 

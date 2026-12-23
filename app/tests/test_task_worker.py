@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 from typing import Any
 
@@ -578,8 +579,63 @@ async def test_cohort_keeps_polling_over_a_parked_task_instead_of_exiting(
     monkeypatch.setattr("co_scientist.orchestration.task_worker.asyncio.sleep", _fake_sleep)
 
     policy = task_worker.WorkerPolicy(db_path=isolated_db)
-    keep_going = await task_worker._cohort_worker_step(run.id, "worker2", policy)
+    worker = task_worker._CohortWorker(run.id, "worker2", policy, task_worker._CohortWake())
+    keep_going = await task_worker._cohort_worker_step(worker)
 
     assert keep_going, "a pending park must keep the cohort alive"
     assert slept, "the idle loop must wait rather than busy-poll"
     assert slept[0] <= task_worker._PARKED_POLL_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_idle_workers_back_off_and_wake_on_a_sibling_completion() -> None:
+    wake = task_worker._CohortWake()
+    worker = task_worker._CohortWorker("run", "worker", task_worker.WorkerPolicy(), wake)
+    worker.idle_seconds = 30.0
+    seen = wake.event
+    # A completion between the poll and the wait must not be missed.
+    wake.notify()
+    await asyncio.wait_for(worker.idle(seen), timeout=1)
+    assert worker.idle_seconds == task_worker._IDLE_POLL_MAX_SECONDS
+
+    worker.idle_seconds = 0.0
+    await worker.idle(wake.event)
+    assert worker.idle_seconds == 2 * task_worker.WorkerPolicy().poll_seconds
+
+
+def test_queue_state_reads_skip_task_payloads(isolated_db: str) -> None:
+    run = seed_run("Payload-free queue reads")
+    enqueue_task(run.id, "engine.node.generate", "generate:seed", db_path=isolated_db)
+    assert tasks.claim_task("worker", run_id=run.id, db_path=isolated_db) is not None
+    task_id = tasks.list_tasks(run.id, db_path=isolated_db)[0].id
+    assert lifecycle.complete_task(task_id, "worker", {"big": "x"}, db_path=isolated_db)
+
+    full = tasks.list_tasks(run.id, db_path=isolated_db)[0]
+    state = tasks.list_tasks(run.id, db_path=isolated_db, payloads=False)[0]
+
+    assert full.result == {"big": "x"}
+    assert state == dataclasses.replace(full, inputs={}, result=None)
+
+
+def test_absorbed_items_drop_payloads_and_failed_ones_keep_them(isolated_db: str) -> None:
+    run = seed_run("Absorbed fan-out items")
+    bulk = {"checkpoint_seq": 1, "literature": "l", "reference_text": "r", "reference_sources": {}}
+    done = tasks.enqueue_task(
+        tasks.NewTask(run.id, "engine.fanout.generation.strategy", bulk, "done"),
+        db_path=isolated_db,
+    )
+    other = tasks.enqueue_task(
+        tasks.NewTask(run.id, "engine.fanout.generation.strategy", bulk, "other"),
+        db_path=isolated_db,
+    )
+    assert tasks.claim_task("worker", run_id=run.id, db_path=isolated_db) is not None
+    assert lifecycle.complete_task(done.id, "worker", {"big": "x"}, db_path=isolated_db)
+
+    with store_db.transaction(isolated_db) as conn:
+        tasks.discard_item_payloads((done.id, other.id), conn)
+
+    absorbed = tasks.get_task(done.id, db_path=isolated_db)
+    untouched = tasks.get_task(other.id, db_path=isolated_db)
+    assert absorbed is not None and untouched is not None
+    assert (absorbed.inputs, absorbed.result) == ({"checkpoint_seq": 1}, {"absorbed": True})
+    assert untouched.inputs == bulk

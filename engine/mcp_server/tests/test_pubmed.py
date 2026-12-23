@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -347,3 +348,19 @@ def test_pmc_rendering_keeps_abstract_and_section_paragraphs() -> None:
     assert extract_text_from_pmc_html(xml, 25) == (
         rendered[:25] + "\n\n[... truncated for length ...]"
     )
+
+
+async def test_the_pubmed_id_search_runs_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    threads: list[int] = []
+
+    def ids(self: PubmedSource, *_: Any, **__: Any) -> list[str]:
+        threads.append(threading.get_ident())
+        return []
+
+    monkeypatch.setattr(PubmedSource, "pubmed_search_ids", ids)
+
+    await PubmedSource(tmp_path).pubmed_search("query", "slug")
+
+    assert threads != [threading.get_ident()]

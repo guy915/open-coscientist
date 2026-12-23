@@ -17,6 +17,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from co_scientist.platform.llm.roles import current_call_policy
+
 logger = logging.getLogger(__name__)
 
 # The error object of a JSON envelope inside an SDK message, e.g. OpenRouter's
@@ -85,6 +87,7 @@ def log_provider_failure(
         "slot": slot,
         "model": model,
         "reason": reason,
+        "role": current_call_policy().role,
         **provider_error_fields(error),
     }
     if blocked_until is not None:

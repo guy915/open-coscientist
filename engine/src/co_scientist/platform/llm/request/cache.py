@@ -51,7 +51,9 @@ def apply_prompt_cache(request: dict[str, Any], model: str) -> None:
                 text = str(content)[start:end]
                 if text:
                     block: dict[str, Any] = {"type": "text", "text": text}
-                    if index < 2:
+                    # Only sibling calls re-read the run block. An item block is
+                    # read back only on a retry, too rarely to repay its write.
+                    if index == 0:
                         block["cache_control"] = {"type": "ephemeral", "ttl": "5m"}
                     blocks.append(block)
                 start = end

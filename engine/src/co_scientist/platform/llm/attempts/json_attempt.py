@@ -23,6 +23,7 @@ from co_scientist.platform.llm.request.thinking import annotate_failure_context
 from co_scientist.platform.llm.structured.validate import (
     _validation_feedback,
     attempt_json_repair,
+    outermost_object,
     reshape_json_output,
     validate_json_schema,
 )
@@ -105,6 +106,8 @@ def _parse_or_repair_json(
         result = None
 
     repaired = False
+    if result is None:
+        result = outermost_object(response_text)
     if result is None:
         result, _ = attempt_json_repair(response_text, allow_major_repairs=is_final_attempt)
         repaired = result is not None

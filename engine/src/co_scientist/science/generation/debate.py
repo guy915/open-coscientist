@@ -208,7 +208,10 @@ async def _run_debate_turns(
                 max_tokens=EXTENDED_MAX_TOKENS,
                 temperature=HIGH_TEMPERATURE,
             ),
-            options=LLMCallOptions(),
+            options=LLMCallOptions(
+                run_id=state.get("run_id"),
+                prompt_name=f"generate_debate_{ctx.debate_id}_turn",
+            ),
         )
         transcript += f"\n\nTurn {turn}:\n{response_text}"
         turns_run = turn

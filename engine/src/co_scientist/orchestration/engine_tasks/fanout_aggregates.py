@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -43,6 +44,8 @@ async def _checkpoint_and_advance(
     from co_scientist.orchestration.task_runtime import next_task_type
 
     successor = next_task_type(node_name, cast("WorkflowState", committed))
+    item_ids = tuple(str(item) for item in commit.task.inputs.get("item_task_ids", []))
+    commit = dataclasses.replace(commit, spent_item_ids=item_ids)
     checkpoint_seq, successor_id = _save_state_and_enqueue(commit, committed, successor)
     await _emit_node_completion(
         commit.task.run_id,
