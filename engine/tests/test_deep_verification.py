@@ -9,9 +9,9 @@ import co_scientist.science.reflection.deep_verification as leaf
 from co_scientist.domains.research_state.models import Hypothesis
 from co_scientist.domains.research_state.state import WorkflowState
 from co_scientist.science import evidence_context as dve
+from co_scientist.science.reflection import deep_verification as dv
 from co_scientist.science.reflection import review_evidence
 from co_scientist.science.reflection.review_gate import VERIFICATION_QUERIES_KEY
-from co_scientist.science.reflection import deep_verification as dv
 from tests._llm_fake import mock_call_llm_json
 from tests._state import (
     make_article,
