@@ -303,14 +303,14 @@ for (const theme of ["light", "dark"]) {
     const progress = page.getByRole("status", {
       name: "Run execution progress",
     });
-    await expect(progress).toContainText("Planning Strategy");
+    await expect(progress).toContainText("Planning strategy");
     await expect(progress).toHaveAttribute("aria-live", "polite");
     await expect(progress).toHaveAttribute("aria-atomic", "true");
     const focused = page.getByRole("button", { name: "Feedback", exact: true });
     await tabTo(page, focused);
     phase = "reflection";
     advance();
-    await expect(progress).toContainText("Reflection");
+    await expect(progress).toContainText("Reflecting on ideas");
     await expect(progress).toContainText("2 of 4 committed tasks complete");
     await expect(focused).toBeFocused();
     const progressTree = info.outputPath("progress.yml");
