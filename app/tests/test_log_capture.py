@@ -51,6 +51,26 @@ def test_capture_persists_records_with_run_id_and_exception_text(
     assert by_message["scoped record"]["run_id"] == "run-42"
 
 
+def test_only_failing_health_checks_reach_the_store(isolated_db: str) -> None:
+    configure_log_capture(level=logging.INFO)
+    access = logging.getLogger("uvicorn.access")
+    access.setLevel(logging.INFO)
+    line = '%s - "%s %s HTTP/%s" %d'
+    for peer, method, path, status in (
+        ("127.0.0.1:1", "GET", "/health", 200),
+        ("127.0.0.1:2", "HEAD", "/health?probe=1", 200),
+        ("127.0.0.1:3", "GET", "/health", 503),
+        ("127.0.0.1:4", "GET", "/api/runs", 200),
+    ):
+        access.info(line, peer, method, path, "1.1", status)
+    _flush()
+    stored = [row["message"] for row in logs.list_logs(db_path=isolated_db)]
+    assert [message.split(" - ")[1] for message in stored] == [
+        '"GET /health HTTP/1.1" 503',
+        '"GET /api/runs HTTP/1.1" 200',
+    ]
+
+
 def test_store_failure_does_not_break_logging(
     isolated_db: str,
     monkeypatch: pytest.MonkeyPatch,

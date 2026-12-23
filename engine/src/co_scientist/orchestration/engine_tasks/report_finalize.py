@@ -147,6 +147,13 @@ async def _screen_final_report(
     )
 
 
+def _report_event_payload(built: _BuiltReport, report_id: str) -> dict[str, Any]:
+    """Announce the report without copying it: readers fetch it from the
+    reports table, and every viewer replays this event.
+    """
+    return {"report_id": report_id, "idea_count": built.payload.get("idea_count")}
+
+
 def _commit_leased_report_publication(
     run_id: str,
     research_goal: str,
@@ -171,7 +178,7 @@ def _commit_leased_report_publication(
             conn=conn,
         )
         store.replace_knowledge_facts(run_id, built.facts, db_path=db_path, conn=conn)
-        report_payload = {**built.payload, "report_id": saved["id"]}
+        report_payload = _report_event_payload(built, saved["id"])
         report_seq = events.append_event(run_id, "report", report_payload, conn=conn)
         status_payload = {"status": "completed"}
         status_seq = events.append_event(run_id, "status", status_payload, conn=conn)
@@ -197,7 +204,7 @@ async def _publish_report(
         # Write knowledge facts only on publication, never for blocked or held
         # reports.
         store.replace_knowledge_facts(run_id, built.facts, db_path=db_path)
-        yield await emit("report", {**payload, "report_id": saved["id"]})
+        yield await emit("report", _report_event_payload(built, saved["id"]))
         runs.update_run_status(run_id, RunStatus.COMPLETED, db_path=db_path)
         enqueue_completion_notification(run_id, research_goal, saved["id"], db_path=db_path)
         yield await emit("status", {"status": "completed"})

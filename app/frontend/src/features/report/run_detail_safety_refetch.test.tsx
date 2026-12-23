@@ -1,6 +1,7 @@
 import {resetRunDetailMocks, setStream} from './run_detail_api_test_support';
 import * as runsApi from '@/shared/api/runs';
 import {type SafetyDecision} from '@/shared/api/runs';
+import {makeRunWithSetup} from '@/shared/testing/fixtures';
 import {ProviderStack} from '@/shared/testing/render';
 import {render, screen, waitFor} from '@testing-library/react';
 import {Route, Routes} from 'react-router-dom';
@@ -35,6 +36,10 @@ const heldIntakeDecision = decision({
 
 it('refetches on a coalesced batch ending in status with data', async () => {
   const getRun = vi.mocked(runsApi.getRun);
+  getRun.mockResolvedValue({
+    ...makeRunWithSetup('Study pathway X'),
+    updated_at: Date.now() / 1000,
+  });
   // Create a fresh React element per render so mutated stream state is reread.
   const makeUi = () => (
     <ProviderStack path="/runs/run-1/specifications">

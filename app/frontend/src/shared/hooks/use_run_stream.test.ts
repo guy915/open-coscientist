@@ -60,7 +60,7 @@ it('accumulates streamed events and reports the open state', async () => {
 });
 
 it('drops replayed events so a reconnect cannot duplicate the timeline', async () => {
-  // Reconnects replay from zero, so duplicate sequence numbers are expected.
+  // An overlapping replay may repeat sequence numbers.
   const body = new FakeSseBody();
   queueFetch(streamingResponse(body));
   const {result} = renderHook(() => useRunStream('run-1'));
@@ -74,6 +74,21 @@ it('drops replayed events so a reconnect cannot duplicate the timeline', async (
   await settle();
 
   expect(result.current.events.map(e => e.seq)).toEqual([1, 2, 3]);
+});
+
+it('resumes after the last event it holds instead of replaying the log', async () => {
+  const body = new FakeSseBody();
+  queueFetch(streamingResponse(body), streamingResponse(new FakeSseBody()));
+  renderHook(() => useRunStream('run-1'));
+  await settle();
+  body.push({seq: 41, type: 'a', payload: {}});
+  body.pushRaw('not json{');
+  await settle();
+  await settle(RECONNECT_DELAY_MS);
+
+  const urls = fetchMock().mock.calls.map(([url]) => String(url));
+  expect(urls[0]).toMatch(/\/events$/);
+  expect(urls[1]).toMatch(/\/events\?after=41$/);
 });
 
 describe('terminal events', () => {

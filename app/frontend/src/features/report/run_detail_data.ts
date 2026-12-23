@@ -7,6 +7,7 @@ import {
   getReviews,
   getRun,
   getSafety,
+  isTerminalStatus,
   runGoal,
   type ClaimEvidenceRow,
   type Evidence,
@@ -27,6 +28,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {HEADER_TITLE_EVENT} from '@/shared/lib/dom_events';
 import {displayTitle} from '@/shared/lib/titles';
 import {errorMessage} from '@/shared/lib/errors';
+import {nowSeconds} from '@/shared/lib/time';
 
 // Carry stream transport state with the run so reconnecting cannot look
 // healthy; missing state is not evidence of a drop.
@@ -114,7 +116,7 @@ export function useRunDetailData(id: string | undefined) {
   const {events, terminal, connection} = useRunEventStream(
     id,
     scheduleRefresh,
-    data.refreshNow,
+    data.refreshOnStreamEnd,
   );
   const {toast, title} = useRunDerivedState(data.run, terminal);
   const run = useMemo<RunWithStreamState | null>(
@@ -272,6 +274,19 @@ function claimSnapshotResources(
   }
 }
 
+// Opening a finished run replays its whole event log, which says nothing the
+// first snapshot lacks. The age margin keeps a run that ended while its
+// snapshot was being read on the full refresh, even with a skewed clock.
+const FINISHED_MARGIN_SECONDS = 60;
+
+function endedBeforeRead(run: RunWithSummary | null | undefined): boolean {
+  return (
+    !!run &&
+    isTerminalStatus(run.status) &&
+    nowSeconds() - run.updated_at > FINISHED_MARGIN_SECONDS
+  );
+}
+
 function isShownRun(
   id: string | undefined,
   shownId: string | undefined,
@@ -359,6 +374,8 @@ function useRunDetailCollections(id: string | undefined) {
   const shownId = useRef<string | undefined>(undefined);
   const requestSequence = useRef(0);
   const resourceOwners = useRef(new Map<SnapshotResource, number>());
+  const firstRead = useRef<Promise<void>>(Promise.resolve());
+  const latestRun = useRef<RunWithSummary | null>(null);
   const refresh = useCallback(
     async (keys?: ReadonlySet<RunDataKey>) => {
       if (!isShownRun(id, shownId.current)) return;
@@ -369,21 +386,35 @@ function useRunDetailCollections(id: string | undefined) {
       const outcome = await fetchRunOutcome(id, keys);
       if (!isShownRun(id, shownId.current)) return;
       applyFetched(outcome.data, owns);
-      if (owns('run')) setSettled({id, error: outcome.error});
+      if (!owns('run')) return;
+      if (outcome.data) latestRun.current = outcome.data.run;
+      setSettled({id, error: outcome.error});
     },
     [id, applyFetched],
   );
+  const refreshUnlessEnded = useCallback(
+    async (keys?: ReadonlySet<RunDataKey>) => {
+      await firstRead.current;
+      if (!endedBeforeRead(latestRun.current)) await refresh(keys);
+    },
+    [refresh],
+  );
   const {scheduleRefresh, cancelPending, resetPending} =
-    useDebouncedKeyedRefresh(refresh);
+    useDebouncedKeyedRefresh(refreshUnlessEnded);
   const refreshNow = useCallback(() => {
     cancelPending();
     void refresh();
   }, [refresh, cancelPending]);
+  const refreshOnStreamEnd = useCallback(() => {
+    cancelPending();
+    void refreshUnlessEnded();
+  }, [refreshUnlessEnded, cancelPending]);
   useEffect(() => {
     shownId.current = id;
     resetPending();
     reset();
-    void refresh();
+    latestRun.current = null;
+    firstRead.current = refresh();
     return () => {
       shownId.current = undefined;
       resourceOwners.current.clear();
@@ -396,5 +427,6 @@ function useRunDetailCollections(id: string | undefined) {
     loaded: current !== null,
     scheduleRefresh,
     refreshNow,
+    refreshOnStreamEnd,
   };
 }

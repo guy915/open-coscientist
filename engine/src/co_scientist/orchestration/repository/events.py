@@ -230,6 +230,17 @@ def latest_status_event(
     return json.loads(row["payload_json"]) if row is not None else None
 
 
+# Report events written before December 2026 hold a full copy of the report,
+# hundreds of kilobytes that no reader uses and every viewer would download.
+_EVENT_PAYLOAD_SQL = (
+    "CASE WHEN type='report' AND json_valid(payload_json) THEN json_object("
+    "'report_id', json_extract(payload_json, '$.report_id'), "
+    "'idea_count', json_extract(payload_json, '$.idea_count'), "
+    "'activity', json_extract(payload_json, '$.activity')) "
+    "ELSE payload_json END"
+)
+
+
 def list_events(
     run_id: str,
     after_seq: int = 0,
@@ -237,8 +248,8 @@ def list_events(
 ) -> list[dict[str, Any]]:
     with connect(db_path) as conn:
         rows = conn.execute(
-            "SELECT seq, type, payload_json, created_at FROM run_events "
-            "WHERE run_id=? AND seq > ? ORDER BY seq ASC",
+            f"SELECT seq, type, {_EVENT_PAYLOAD_SQL} AS payload_json, created_at "
+            "FROM run_events WHERE run_id=? AND seq > ? ORDER BY seq ASC",
             (run_id, after_seq),
         ).fetchall()
         out: list[dict[str, Any]] = []

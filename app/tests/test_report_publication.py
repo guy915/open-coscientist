@@ -382,7 +382,7 @@ async def test_leased_finalize_redaction_audits_and_scrubs_report(
     report_event = next(event for event in events if event["type"] == "report")
     completed_event = _status_event(events, "completed")
     assert final_event["seq"] < report_event["seq"] < completed_event["seq"]
-    assert "sensitive span" not in repr(report_event["payload"]).lower()
+    assert set(report_event["payload"]) == {"report_id", "idea_count", "activity"}
 
 
 @pytest.mark.asyncio

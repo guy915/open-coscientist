@@ -13,13 +13,15 @@ import {ExampleChat} from '@/features/chat/example_chat';
 import {ThemeProvider} from '@/shared/hooks/theme_context';
 import {PageMetadata} from '@/shared/hooks/use_page_metadata';
 import {DocumentSkeleton} from '@/shared/ui';
+import {preloadMarkdown} from '@/shared/ui/markdown_message';
 import {loadChunk} from '@/shared/lib/load_chunk';
 
-const RunDetail = lazy(() =>
-  loadChunk(() => import('@/features/report/run_detail')).then(module => ({
-    default: module.RunDetail,
-  })),
-);
+const RunDetail = lazy(() => {
+  preloadMarkdown();
+  return loadChunk(() => import('@/features/report/run_detail')).then(
+    module => ({default: module.RunDetail}),
+  );
+});
 
 const PrivacyPage = lazy(() =>
   loadChunk(() => import('@/features/legal/privacy_page')).then(module => ({

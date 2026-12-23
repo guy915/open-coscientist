@@ -1,4 +1,5 @@
 import {defineConfig} from 'vitest/config';
+import type {Plugin} from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
@@ -26,9 +27,40 @@ if (previewApi && /^http:\/\/127\.0\.0\.1:\d+$/.test(previewApi)) {
   ].replace('connect-src', `connect-src ${previewApi}`);
 }
 
+// The app calls the API as soon as it mounts. On a phone, opening that
+// connection while the scripts download saves several round trips.
+function preconnectApi(): Plugin {
+  let api = '';
+  return {
+    name: 'preconnect-api',
+    configResolved(config) {
+      api = config.env.VITE_API_BASE_URL || '';
+    },
+    transformIndexHtml() {
+      if (!/^https?:\/\//.test(api)) return [];
+      return [
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'preconnect',
+            href: new URL(api).origin,
+            crossorigin: 'anonymous',
+          },
+          injectTo: 'head-prepend',
+        },
+      ];
+    },
+  };
+}
+
 export default defineConfig({
   preview: {headers: previewHeaders},
-  plugins: [react(), tailwindcss(), thirdPartyLicenses({root: import.meta.dirname})],
+  plugins: [
+    react(),
+    tailwindcss(),
+    thirdPartyLicenses({root: import.meta.dirname}),
+    preconnectApi(),
+  ],
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
@@ -58,6 +90,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // One jsdom per worker instead of one per file; files stay isolated.
+    pool: 'vmThreads',
     setupFiles: ['./src/test_setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     coverage: {

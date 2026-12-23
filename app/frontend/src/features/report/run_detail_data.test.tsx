@@ -110,6 +110,41 @@ it('refreshes the live counters on durable node task events', async () => {
   expect(result.current.run?.summary.evidence).toBe(229);
 });
 
+async function replayToEnd(ended: RunWithSummary) {
+  const first = deferred<RunWithSummary>();
+  vi.mocked(runsApi.getRun).mockReturnValueOnce(first.promise);
+  vi.mocked(runsApi.getRun).mockResolvedValue(ended);
+  const {rerender} = renderHook(({id}) => useRunDetailData(id), {
+    initialProps: {id: 'run-1'},
+  });
+  // The replay can finish before the first snapshot does.
+  stream.events = [
+    {seq: 1, type: 'generate', payload: {}},
+    {seq: 2, type: 'report', payload: {}},
+  ];
+  stream.terminal = true;
+  rerender({id: 'run-1'});
+  await act(async () => first.resolve(ended));
+  await act(async () => vi.advanceTimersByTimeAsync(600));
+}
+
+it('downloads a run that ended long ago once, not again after its replay', async () => {
+  await replayToEnd({
+    ...run('run-1', 'completed'),
+    updated_at: Date.now() / 1000 - 3600,
+  });
+  expect(runsApi.getRun).toHaveBeenCalledTimes(1);
+  expect(runsApi.getReport).toHaveBeenCalledTimes(1);
+});
+
+it('reads a run again when it ended around the first snapshot', async () => {
+  await replayToEnd({
+    ...run('run-1', 'completed'),
+    updated_at: Date.now() / 1000,
+  });
+  expect(runsApi.getReport).toHaveBeenCalledTimes(2);
+});
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.resetAllMocks();
