@@ -684,6 +684,11 @@ def test_default_free_route_reasons_medium_in_chat_and_max_in_the_workflow() -> 
     assert effort("interview") == "medium"
     assert effort("chat") == "medium"
     assert effort("generation") == "max"
+    # The host reads only the medium template flags, so a lower tier name would
+    # leave these roles reasoning at full.
+    assert effort("ranking") == "medium"
+    assert effort("proximity") == "medium"
+    assert effort("safety") == "medium"
 
 
 def test_free_admission_accepts_only_the_medium_effort_template() -> None:

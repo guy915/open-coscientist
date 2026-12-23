@@ -21,6 +21,11 @@ def _run_or_404(run_id: str, conn: Connection | None = None) -> RunRow:
 
 
 def can_resume_interrupted_run(run: RunRow, conn: Connection | None = None) -> bool:
+    # Only a paused or failed run can be interrupted, and the detail poll asks
+    # this of a running one every few seconds: answer those before reading the
+    # run's whole task table, whose payloads are megabytes by mid-run.
+    if run.status not in {RunStatus.PAUSED.value, RunStatus.FAILED.value}:
+        return False
     event = events.latest_status_event(run.id, conn=conn) or {}
     saved_tasks = tasks.list_tasks(run.id, conn=conn)
     recovery_kind = event.get("failure_kind")
