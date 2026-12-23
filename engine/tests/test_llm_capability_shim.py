@@ -8,8 +8,11 @@ import pytest
 
 from co_scientist.platform.llm import CompletionSpec, call_llm
 from co_scientist.platform.llm.request.backend import _registry_supports_json_schema
-from co_scientist.platform.llm.structured.validate import reshape_json_output
-from co_scientist.science.schemas.review import FULL_REVIEW_SCHEMA
+from co_scientist.platform.llm.structured.validate import (
+    outermost_object,
+    reshape_json_output,
+)
+from co_scientist.science.schemas.review import DEEP_VERIFICATION_SCHEMA, FULL_REVIEW_SCHEMA
 from tests._llm_fake import NESTED_SCHEMA, scripted_backend
 from tests._llm_fake import make_completion as _completion
 from tests._llm_fake import make_message as _message
@@ -98,3 +101,53 @@ def test_a_full_review_missing_its_summary_blocks_is_rescued() -> None:
     jsonschema.validate(instance=answer, schema=schema)
     assert answer["reviews_summary"]["critical_flaws"] == []
     assert answer["feasibility_steps"] == []
+
+
+def test_unenforced_answers_are_repaired_locally_instead_of_asked_again() -> None:
+    schema = DEEP_VERIFICATION_SCHEMA["schema"]
+    probe = {
+        "question": "q",
+        "answer": None,
+        "reasoning": "r",
+        "assumption_is_fundamental": "False",
+        "search_query": 7,
+    }
+    body = {
+        "probes": [probe],
+        "sub_assumptions": [{"assumption": "a", "verification": "v", "status": "Likely False"}],
+        "decontextualizations": [],
+        "verdict": "Undermined",
+        "overall_assessment": "o",
+    }
+    answer: dict[str, Any] = {"deep_verification": body}
+
+    reshape_json_output(answer, schema)
+
+    jsonschema.validate(instance=answer, schema=schema)
+    assert answer["verdict"] == "undermined"
+    assert answer["sub_assumptions"][0]["status"] == "likely_false"
+    assert answer["probes"][0]["assumption_is_fundamental"] is False
+    assert (answer["probes"][0]["answer"], answer["probes"][0]["search_query"]) == ("", "7")
+
+
+def test_an_unrecognized_enum_value_still_fails_validation() -> None:
+    schema = DEEP_VERIFICATION_SCHEMA["schema"]
+    answer: dict[str, Any] = {"verdict": "mostly holds"}
+
+    reshape_json_output(answer, schema)
+
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(instance=answer, schema=schema)
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ('Here it is:\n{"a": 1}\nHope this helps.', {"a": 1}),
+        ('Sure: {"a": [{"b": 1}', None),
+        ('{"a": 1} or perhaps {"a": 2}', None),
+        ("no object here", None),
+    ],
+)
+def test_only_a_whole_object_is_lifted_out_of_prose(text: str, found: Any) -> None:
+    assert outermost_object(text) == found
