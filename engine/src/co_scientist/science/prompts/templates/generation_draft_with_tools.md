@@ -47,6 +47,8 @@ The literature review above is context for the research landscape. Search for th
 
 {{tool_instructions}}
 
+Call independent tools together in one turn: tool calls within a turn run in parallel, and every extra turn re-sends the whole transcript.
+
 ## Novelty Language
 
 Novelty claims must be hedged unless grounded in retrieved evidence. The literature available to this run is a bounded retrieval, not the entire current corpus, so never assert that an idea is the first of its kind, unprecedented, or that no prior work exists. When the retrieved evidence establishes a gap, cite the relevant `[C*]` keys; otherwise use hedged phrasing such as "within the retrieved literature", "to our knowledge", or "appears unexplored among the sources examined".
