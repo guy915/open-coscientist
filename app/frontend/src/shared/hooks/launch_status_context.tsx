@@ -14,7 +14,7 @@ import {usePoll} from './timers';
 
 // The server enforces every limit when a run starts, so this only keeps the
 // notice current. A blocked visitor waits on it, so recovery shows sooner.
-const OPEN_REFRESH_MS = 60_000;
+const OPEN_REFRESH_MS = 30_000;
 const BLOCKED_REFRESH_MS = 15_000;
 
 export const LaunchStatusContext = createContext<LaunchStatus | null>(null);

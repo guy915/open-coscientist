@@ -11,8 +11,10 @@ pause, or the explicit cancellation option to stop current work as well.
 Set one short visitor message and optionally a future return time in your
 local timezone, then **Apply control**. The token stays only in page memory;
 closing or navigating away clears it. Reload before acting on a conflict.
-The shared visitor banner polls the read-only status every three seconds
-while visible and refreshes on return to the tab. Stop/cancel remains usable.
+The shared visitor banner polls the read-only status every 30 seconds while
+visible, every 15 while runs are blocked, and refreshes on return to the tab
+or when a run starts or stops. The server refuses new work at once, before the
+banner appears. Stop/cancel remains usable.
 
 `GET /api/launch-control` returns the current revision and the private numeric
 credit snapshot. `PUT /api/launch-control` requires `expected_revision` from

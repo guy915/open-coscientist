@@ -70,6 +70,7 @@ test("pause appears within a poll, blocks new replies and clears on resume", asy
   page,
 }) => {
   let paused = false;
+  await page.clock.install();
   await page.route("**/api/launch-status", (route) =>
     route.fulfill({
       json: {
@@ -89,6 +90,7 @@ test("pause appears within a poll, blocks new replies and clears on resume", asy
   await input.fill("Synthetic launch check");
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
   paused = true;
+  await page.clock.fastForward(30_000);
   const notice = page.locator("#launch-availability-notice");
   await expect(notice).toContainText("Research is paused", { timeout: 6000 });
   await expect(notice.locator("time")).toBeVisible();
@@ -104,6 +106,7 @@ test("pause appears within a poll, blocks new replies and clears on resume", asy
   await input.press("Enter");
   expect(replies).toBe(0);
   paused = false;
+  await page.clock.fastForward(15_000);
   await expect(notice).toBeEmpty({ timeout: 6000 });
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
 });
@@ -114,6 +117,7 @@ async function checkFreeCapacityNotice(
   colorScheme: "light" | "dark",
 ) {
   let exhausted = false;
+  await page.clock.install();
   await page.route("**/api/launch-status", (route) =>
     route.fulfill({
       json: {
@@ -157,6 +161,7 @@ async function checkFreeCapacityNotice(
   }
   await expect(start).toBeVisible();
   exhausted = true;
+  await page.clock.fastForward(30_000);
   await expect(start).toBeDisabled({ timeout: 6000 });
   await expect(start).toHaveAttribute(
     "aria-describedby",
