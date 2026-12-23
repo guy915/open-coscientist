@@ -155,13 +155,28 @@ it.each([
   },
 );
 
-it('shows only the error for a run that never loaded, without report tabs or an empty report', async () => {
+it('explains an unknown run, without report tabs or an empty report', async () => {
   vi.mocked(runsApi.getRun).mockRejectedValue(new Error('run not found'));
 
   renderAt('/runs/missing-run/details');
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('run not found');
+  expect(
+    await screen.findByRole('heading', {name: 'Run not found'}),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('link', {name: 'Go to home'})).toBeInTheDocument();
+  expect(screen.queryByRole('button', {name: 'Try again'})).toBeNull();
   expect(screen.queryByRole('link', {name: 'Goal Details'})).toBeNull();
   expect(screen.queryByText('Run Specifications')).toBeNull();
   expect(screen.queryByText('Loading…')).toBeNull();
+});
+
+it('offers another try when a run did not load', async () => {
+  vi.mocked(runsApi.getRun).mockRejectedValue(new TypeError('Failed to fetch'));
+
+  renderAt('/runs/run-1/details');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Cannot connect to the server.',
+  );
+  expect(screen.getByRole('button', {name: 'Try again'})).toBeInTheDocument();
 });

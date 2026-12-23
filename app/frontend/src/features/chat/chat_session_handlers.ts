@@ -28,6 +28,7 @@ import {
 import {announceChatsChanged} from '@/shared/hooks/history_context';
 import {type HandlerDeps, clearedLifecycle} from './use_chat_session';
 import {errorMessage} from '@/shared/lib/errors';
+import {capitalizeTerm} from '@/shared/lib/text';
 
 type SubmitComposerDeps = HandlerDeps & {
   files: File[];
@@ -38,7 +39,13 @@ type SubmitComposerDeps = HandlerDeps & {
 function beginComposerTurn(deps: SubmitComposerDeps): string | null {
   const text = (deps.answer ?? deps.state.input).trim();
   if (!text) return null;
-  deps.update({...(deps.answer === undefined ? {input: ''} : {}), error: null});
+  deps.update(current => ({
+    ...(deps.answer === undefined ? {input: ''} : {}),
+    error: null,
+    returnedFiles: null,
+    // A failed first send stays on screen; sending again replaces it.
+    messages: current.messages.filter(entry => entry.turnId !== undefined),
+  }));
   deps.services.setToast(null);
   return text;
 }
@@ -85,8 +92,12 @@ async function handleSubmitOutcome(
   error: unknown,
   isFirstTurn: boolean,
   text: string,
+  attachmentsBefore: StagedDocument[],
 ): Promise<void> {
   if (!isAbortError(error)) {
+    if (!(await adoptSavedTurn(deps))) {
+      returnUnsentTurn(deps, text, attachmentsBefore);
+    }
     deps.update({error: describeSubmitError(error)});
     return;
   }
@@ -98,6 +109,48 @@ async function handleSubmitOutcome(
     return;
   }
   await recoverFromStoppedTurn(deps, deps.state.interview?.id);
+}
+
+// The server saves a prompt before it answers, so a failed answer can leave
+// the prompt in the transcript. Sending it again would ask twice.
+async function adoptSavedTurn(deps: SubmitComposerDeps): Promise<boolean> {
+  const before = deps.state.interview;
+  if (!before) return false;
+  try {
+    const saved = await getInterview(before.id);
+    if (saved.turns.length <= before.turns.length) return false;
+    applyInterview(deps.update, saved);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function withReturnedText(text: string, input: string): string {
+  return input.trim() ? `${text}\n\n${input}` : text;
+}
+
+function returnUnsentTurn(
+  deps: SubmitComposerDeps,
+  text: string,
+  attachmentsBefore: StagedDocument[],
+): void {
+  deps.update(current => ({
+    ...(deps.answer === undefined
+      ? {input: withReturnedText(text, current.input)}
+      : {}),
+    // The files go up again with the next send.
+    pendingAttachments: attachmentsBefore,
+    returnedFiles: deps.files,
+    // The first prompt has no other place to show its error.
+    ...(current.interview
+      ? {
+          messages: current.messages.filter(
+            entry => entry.turnId !== undefined,
+          ),
+        }
+      : {}),
+  }));
 }
 
 // Only the durable model response derives runnable setup; browser keyword
@@ -129,6 +182,7 @@ async function submitComposerMessage(deps: SubmitComposerDeps): Promise<void> {
     onPhase: (phase: InterviewPhase) => deps.update({agentPhase: phase}),
   };
   const isFirstTurn = deps.state.interview === null;
+  const attachmentsBefore = deps.state.pendingAttachments;
   const signal = beginTurnAbort(deps);
   try {
     const staged = await stageTurnFiles(deps);
@@ -144,7 +198,13 @@ async function submitComposerMessage(deps: SubmitComposerDeps): Promise<void> {
     if (isFirstTurn) deps.services.onChatStarted(updated.id);
     applyAgentTurn(updated, deps);
   } catch (error) {
-    await handleSubmitOutcome(deps, error, isFirstTurn, text);
+    await handleSubmitOutcome(
+      deps,
+      error,
+      isFirstTurn,
+      text,
+      attachmentsBefore,
+    );
   } finally {
     deps.turnAbortRef.current = null;
     deps.update({isStarting: false});
@@ -250,7 +310,9 @@ function applyAgentTurn(
 }
 
 function describeSubmitError(error: unknown): string {
-  return errorMessage(error, 'The Agent could not continue the interview.');
+  return capitalizeTerm(
+    errorMessage(error, 'The Agent could not continue the interview.'),
+  );
 }
 
 // Clear streamed text with its awaiting flag; otherwise starting research can
@@ -272,8 +334,11 @@ async function recoverFromStoppedTurn(
 ): Promise<void> {
   deps.update({agentReasoning: '', agentDraft: '', agentPhase: null});
   if (!interviewId) return;
-  const updated = await getInterview(interviewId);
-  applyInterview(deps.update, updated);
+  try {
+    applyInterview(deps.update, await getInterview(interviewId));
+  } catch (error) {
+    deps.update({error: describeSubmitError(error)});
+  }
 }
 
 type AskComposerDeps = HandlerDeps & {e: FormEvent<HTMLFormElement>};
@@ -287,7 +352,9 @@ function beginAskTurn(deps: AskComposerDeps): string | null {
 }
 
 function describeAskError(error: unknown): string {
-  return errorMessage(error, 'The Agent could not answer the question.');
+  return capitalizeTerm(
+    errorMessage(error, 'The Agent could not answer the question.'),
+  );
 }
 
 function buildAskSinks(deps: Pick<HandlerDeps, 'update'>) {
@@ -334,6 +401,10 @@ async function runAskRequest(
   });
   const {sinks, result} = buildAskSinks(deps);
   const signal = beginTurnAbort(deps);
+  const savedBefore = new Set(
+    deps.state.messages.map(entry => entry.messageId),
+  );
+  let failed = false;
   try {
     if (revisionId === undefined)
       await askRunQuestion(runId, text, sinks, signal);
@@ -346,10 +417,20 @@ async function runAskRequest(
       sources,
     });
   } catch (error) {
-    if (!isAbortError(error)) deps.update({error: describeAskError(error)});
+    if (!isAbortError(error)) {
+      failed = true;
+      deps.update({error: describeAskError(error)});
+    }
   } finally {
+    let questionSaved = false;
     try {
       const rows = await getRunMessages(runId);
+      questionSaved = rows.some(
+        row =>
+          row.sender === 'user' &&
+          row.kind === 'qa' &&
+          !savedBefore.has(row.id),
+      );
       if (rows.length)
         deps.update(current => ({
           messages: [
@@ -360,10 +441,28 @@ async function runAskRequest(
     } catch {
       // Keep the visible response if the follow-up read is unavailable.
     }
+    if (failed && revisionId === undefined && !questionSaved) {
+      returnUnsentQuestion(deps, text);
+    }
     deps.turnAbortRef.current = null;
     deps.update({isStarting: false});
     settleTurn(deps);
   }
+}
+
+function returnUnsentQuestion(deps: HandlerDeps, text: string): void {
+  deps.update(current => ({
+    input: withReturnedText(text, current.input),
+    messages: current.messages.filter(
+      (entry, index) =>
+        !(
+          index === current.messages.length - 1 &&
+          entry.role === 'user' &&
+          entry.messageId === undefined &&
+          entry.content === text
+        ),
+    ),
+  }));
 }
 
 async function submitRunQuestion(deps: AskComposerDeps): Promise<void> {

@@ -5,6 +5,7 @@ import {
   readableText,
   readableTextList,
   splitAbstractSections,
+  titleCase,
 } from './text';
 
 describe('text', () => {
@@ -24,6 +25,27 @@ describe('text', () => {
       expect(out.length).toBeLessThanOrEqual(53);
       expect(out.startsWith('Identify novel mechanisms')).toBe(true);
       expect(out).not.toMatch(/\b(in|of|to|a|the)…$/);
+    });
+  });
+
+  describe('abbreviations', () => {
+    it.each([
+      ['S. aureus biofilms resist. Find out why.', 'S. aureus biofilms resist'],
+      [
+        'Compare drugs (e.g. statins). Rank them.',
+        'Compare drugs (e.g. statins)',
+      ],
+      ['Study vitamin C. Then rank ideas.', 'Study vitamin C'],
+      ['Cure cancer. use mice', 'Cure cancer'],
+    ])('cuts %s at its first full sentence', (goal, title) => {
+      expect(conciseTitle(goal)).toBe(title);
+    });
+
+    it('keeps a species name in lower case', () => {
+      expect(titleCase('vulnerabilities in S. aureus biofilms')).toBe(
+        'Vulnerabilities in S. aureus Biofilms',
+      );
+      expect(titleCase('S. aureus')).toBe('S. aureus');
     });
   });
 

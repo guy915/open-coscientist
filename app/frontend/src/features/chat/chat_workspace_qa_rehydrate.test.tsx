@@ -1,3 +1,4 @@
+import {HttpError} from '@/shared/api/runs';
 import {deferred} from '@/shared/testing/deferred';
 import {makeChat, makeRunWithSummary} from '@/shared/testing/fixtures';
 import {ProviderStack} from '@/shared/testing/render';
@@ -169,12 +170,46 @@ it('shows no home page while a reopened chat transcript loads', async () => {
   ).toBeInTheDocument();
 });
 
-it('falls back to the home page when a reopened chat is unavailable', async () => {
-  apiMock.getInterview.mockRejectedValue(new Error('missing'));
+it('says that a missing chat was not found instead of showing the home page', async () => {
+  apiMock.getInterview.mockRejectedValue(
+    new HttpError('interview not found', 404),
+  );
   renderWorkspace('/chats/missing');
   expect(
-    await screen.findByText('Frame the research goal'),
+    await screen.findByRole('heading', {name: 'Chat not found'}),
   ).toBeInTheDocument();
+  expect(screen.getByRole('link', {name: 'Go to home'})).toHaveAttribute(
+    'href',
+    '/',
+  );
+  expect(screen.queryByText('Frame the research goal')).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Try again'})).toBeNull();
+});
+
+it('loads the chat again after a failure that can pass', async () => {
+  apiMock.getInterview.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  apiMock.getInterview.mockResolvedValue(completedInterview());
+  renderWorkspace('/chats/interview-1');
+  fireEvent.click(await screen.findByRole('button', {name: 'Try again'}));
+  expect(
+    await screen.findByText(
+      'I have enough detail to configure this research run.',
+    ),
+  ).toBeInTheDocument();
+});
+
+it('does not send a message before the reopened chat has loaded', async () => {
+  const pending = deferred<ReturnType<typeof completedInterview>>();
+  apiMock.getInterview.mockReturnValue(pending.promise);
+  renderWorkspace('/chats/interview-1');
+  fireEvent.change(screen.getByPlaceholderText('Ask Co-Scientist'), {
+    target: {value: 'next question'},
+  });
+  expect(screen.getByRole('button', {name: 'Send'})).toBeDisabled();
+  pending.resolve(completedInterview());
+  await waitFor(() =>
+    expect(screen.getByRole('button', {name: 'Send'})).toBeEnabled(),
+  );
 });
 
 it('offers a jump to the latest message once the reader scrolls up', async () => {

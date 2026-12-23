@@ -136,3 +136,21 @@ it('treats "already finished" as the list being stale, not as an error', async (
   window.removeEventListener(RUNS_CHANGED_EVENT, onChanged);
   errors.mockRestore();
 });
+
+it('says that the stop failed instead of looking untouched', async () => {
+  cancelRun.mockRejectedValue(new TypeError('Failed to fetch'));
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  renderControl('running');
+
+  fireEvent.click(stopButton());
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', {name: 'Confirm stop'}));
+  });
+
+  const retry = screen.getByRole('button', {name: 'Stop failed, try again'});
+  fireEvent.click(retry);
+  expect(
+    screen.getByRole('button', {name: 'Confirm stop'}),
+  ).toBeInTheDocument();
+  errors.mockRestore();
+});

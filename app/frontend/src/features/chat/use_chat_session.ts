@@ -36,6 +36,8 @@ export interface SessionState {
   agentPhase: InterviewPhase | null;
   error: string | null;
   pendingAttachments: StagedDocument[];
+  // Files of a failed send; the composer takes them back.
+  returnedFiles: File[] | null;
 }
 
 export type SessionUpdate =
@@ -56,6 +58,7 @@ export function initialSessionState(): SessionState {
     agentPhase: null,
     error: null,
     pendingAttachments: [],
+    returnedFiles: null,
   };
 }
 
@@ -161,6 +164,7 @@ export function useChatSession(deps: ChatSessionDeps) {
     agentDraft: state.agentDraft,
     agentPhase: state.agentPhase,
     error: state.error,
+    returnedFiles: state.returnedFiles,
     ...setters,
     ...handlers,
     resetSession,

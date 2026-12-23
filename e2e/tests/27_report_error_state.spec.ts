@@ -5,7 +5,7 @@ for (const theme of ["light", "dark"]) {
     { width: 390, height: 844 },
     { width: 1440, height: 900 },
   ]) {
-    test(`an unknown run shows a compact error and no empty report at ${viewport.width}px in ${theme}`, async ({
+    test(`an unknown run explains itself and shows no empty report at ${viewport.width}px in ${theme}`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
@@ -14,10 +14,13 @@ for (const theme of ["light", "dark"]) {
         theme,
       );
       await page.goto("/runs/no-such-run/details");
-      const alert = page.locator(".cosci-report-alert");
-      await expect(alert).toBeVisible();
-      const box = (await alert.boundingBox())!;
-      expect(box.height).toBeLessThan(120);
+      await expect(
+        page.getByRole("heading", { name: "Run not found" }),
+      ).toBeVisible();
+      await expect(page.getByRole("link", { name: "Go to home" })).toHaveAttribute(
+        "href",
+        "/",
+      );
       await expect(
         page.getByRole("link", { name: /Goal Details|Details/ }),
       ).toHaveCount(0);

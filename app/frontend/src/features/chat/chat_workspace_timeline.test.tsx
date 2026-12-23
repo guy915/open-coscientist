@@ -28,7 +28,7 @@ describe('chat workspace timeline', () => {
     ).toHaveLength(1);
   });
 
-  it('renders a confirmed plan read-only, retryable, with inert actions', () => {
+  it('renders a confirmed plan read-only, with inert actions', () => {
     const spec = makeSpec({goal: 'Confirmed goal'});
     const args = baseArgs({confirmed: {spec, createdAt: 9}});
     const items = buildTimelineItems(args);
@@ -38,8 +38,7 @@ describe('chat workspace timeline', () => {
     expect(screen.queryByLabelText('Edit plan')).not.toBeInTheDocument();
     expect(screen.getByText('Start research')).toBeDisabled();
 
-    fireEvent.click(screen.getByLabelText('Retry response'));
-    expect(args.stageDraftSpec).toHaveBeenCalledWith(spec);
+    expect(screen.queryByLabelText('Retry response')).not.toBeInTheDocument();
 
     const card = items.find(item => item.id === 'confirmed-spec')!
       .node as ReactElement<Record<string, () => void>>;
@@ -52,6 +51,22 @@ describe('chat workspace timeline', () => {
     ]) {
       expect(() => card.props[inert]()).not.toThrow();
     }
+  });
+
+  it('sets up a plan again once its run was cancelled', () => {
+    const spec = makeSpec({goal: 'Confirmed goal'});
+    const args = baseArgs({
+      confirmed: {spec, createdAt: 9},
+      linkedDraftRecovery: {
+        canContinueLinkedDraft: false,
+        status: 'cancelled',
+        retryStatusLookup: () => undefined,
+      },
+    });
+    renderItems(buildTimelineItems(args));
+
+    fireEvent.click(screen.getByLabelText('Retry response'));
+    expect(args.stageDraftSpec).toHaveBeenCalledWith(spec);
   });
 
   it('places the started card right after the start request despite clock skew', () => {

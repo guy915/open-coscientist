@@ -288,3 +288,78 @@ it('revises a prompt in place and retries a response from the transcript', async
     ),
   );
 });
+
+it('gives the text and files back when the first send fails', async () => {
+  apiMock.stageDocument.mockRejectedValue(new Error('text document is empty'));
+  renderWorkspace();
+  fireEvent.change(screen.getByLabelText('Upload files'), {
+    target: {files: [new File(['x'], 'notes.md', {type: 'text/markdown'})]},
+  });
+  send(GOAL);
+
+  expect(await screen.findByText('Text document is empty')).toBeInTheDocument();
+  expect(composer()).toHaveValue(GOAL);
+  expect(await screen.findByText('notes.md')).toBeInTheDocument();
+
+  // The next send replaces the failed bubble instead of adding a second one.
+  apiMock.stageDocument.mockResolvedValue({id: 'doc-1'});
+  apiMock.createInterview.mockResolvedValue(activeInterview());
+  fireEvent.click(screen.getByRole('button', {name: 'Send'}));
+  await screen.findByText(QUESTION, {selector: '.reference-model-bubble *'});
+  expect(screen.getAllByText(GOAL)).toHaveLength(1);
+  expect(composer()).toHaveValue('');
+  expect(screen.queryByText('notes.md')).toBeNull();
+});
+
+it('gives a failed follow-up back and keeps newer text', async () => {
+  await openInterview();
+  let fail!: (error: Error) => void;
+  apiMock.addInterviewTurn.mockReturnValue(
+    new Promise((_resolve, reject) => (fail = reject)),
+  );
+  apiMock.getInterview.mockResolvedValue(activeInterview());
+  send('Focus on stellate cells');
+  fireEvent.change(composer(), {target: {value: 'and also'}});
+  fail(new TypeError('Failed to fetch'));
+
+  await waitFor(() =>
+    expect(composer()).toHaveValue('Focus on stellate cells\n\nand also'),
+  );
+  expect(screen.getByText(/Cannot connect to the server/)).toBeInTheDocument();
+});
+
+it('keeps a prompt in the transcript when only its answer failed', async () => {
+  await openInterview();
+  apiMock.addInterviewTurn.mockRejectedValue(
+    new Error('The interview Agent failed.'),
+  );
+  const saved = activeInterview();
+  saved.turns.push({...saved.turns[0], id: 3, content: 'Focus on fibrosis'});
+  apiMock.getInterview.mockResolvedValue(saved);
+  send('Focus on fibrosis');
+
+  expect(
+    await screen.findByText('The interview Agent failed.'),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText('Focus on fibrosis')).toHaveLength(1);
+  expect(composer()).toHaveValue('');
+});
+
+it('gives an unsaved run question back when it fails', async () => {
+  await startedSession();
+  apiMock.askRunQuestion.mockRejectedValue(new TypeError('Failed to fetch'));
+  send('Why this mechanism?');
+
+  await waitFor(() => expect(composer()).toHaveValue('Why this mechanism?'));
+  expect(screen.getByText(/Cannot connect to the server/)).toBeInTheDocument();
+});
+
+it('keeps text typed before the research starts', async () => {
+  renderWorkspace();
+  send(GOAL);
+  await screen.findByRole('heading', {name: 'Research plan'});
+  fireEvent.change(composer(), {target: {value: 'half a question'}});
+  fireEvent.click(screen.getByText('Start research'));
+  await screen.findByText('Research session');
+  expect(composer()).toHaveValue('half a question');
+});

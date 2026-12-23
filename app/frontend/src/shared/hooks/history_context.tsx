@@ -21,23 +21,25 @@ import {usePoll} from './timers';
 // Undefined load results preserve the current list after transient failure; only
 // self-advancing run history needs polling.
 function useHistoryList<T>(
-  load: () => Promise<T[] | undefined>,
+  load: (shown: T[]) => Promise<T[] | undefined>,
   changedEvent: string,
 ) {
   const {pathname} = useLocation();
   const [items, setItems] = useState<T[]>([]);
+  const shown = useRef(items);
   const mounted = useRef(false);
   const requestSequence = useRef(0);
 
   const reload = useCallback(async () => {
     if (!mounted.current) return;
     const request = ++requestSequence.current;
-    const next = await load();
+    const next = await load(shown.current);
     if (
       mounted.current &&
       request === requestSequence.current &&
       next !== undefined
     ) {
+      shown.current = next;
       setItems(next);
     }
   }, [load]);

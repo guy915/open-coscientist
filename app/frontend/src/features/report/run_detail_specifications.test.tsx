@@ -1,6 +1,9 @@
-import type {RunAttribute} from '@/shared/api/runs';
+import type {RunAttribute, SafetyDecision} from '@/shared/api/runs';
 import {attributeDisplayString} from '@/shared/lib/run_spec';
-import {describe, expect, it} from 'vitest';
+import {makeRunWithSummary} from '@/shared/testing/fixtures';
+import {render, screen} from '@testing-library/react';
+import {describe, expect, it, vi} from 'vitest';
+import {RunSpecificationsView} from './run_detail_specifications';
 
 describe('run detail specifications', () => {
   describe('attributeDisplayString', () => {
@@ -40,4 +43,43 @@ describe('run detail specifications', () => {
       );
     });
   });
+});
+
+it('lists the criteria and leaves out a title the run does not have', () => {
+  const run = makeRunWithSummary({title: null});
+  run.config.setup = {
+    goal: 'Goal',
+    requirements: [],
+    attributes: [],
+    criteria: ['novelty', {name: 'Cost', value: 'low'}],
+    focus: 'balance',
+    tier: 'standard',
+  };
+  render(
+    <RunSpecificationsView run={run} safety={[]} onSafetyChanged={vi.fn()} />,
+  );
+  expect(screen.getByText('Novelty')).toBeInTheDocument();
+  expect(screen.getByText('Cost: low')).toBeInTheDocument();
+  expect(screen.queryByText('Title:')).toBeNull();
+  expect(screen.queryByText(/provenance/i)).toBeNull();
+});
+
+it('states that the report passed when the safety check gave no reason', () => {
+  render(
+    <RunSpecificationsView
+      run={makeRunWithSummary({})}
+      safety={[
+        {
+          id: 1,
+          stage: 'final',
+          decision: 'allow',
+          reason: '',
+        } as SafetyDecision,
+      ]}
+      onSafetyChanged={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByText('The final report passed the safety check.'),
+  ).toBeInTheDocument();
 });

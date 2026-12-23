@@ -12,9 +12,11 @@ import {type IconName} from '@/shared/ui/icon';
 import {IconButton, Menu, MenuItem, TextArea} from '@/shared/ui';
 import {joinClasses, tooltipClassNames} from '@/shared/ui/classes';
 import type {Connector, SystemStatus} from '@/shared/api/system';
+import {DOCUMENT_ACCEPT} from '@/shared/lib/document_types';
 import {useSystemStatus} from '@/shared/hooks/system_status_context';
 import {useLaunchStatus} from '@/shared/hooks/launch_status_context';
 import {LAUNCH_NOTICE_ID} from '@/shared/ui/launch_status_banner';
+import {isSubmitEnter} from '@/shared/lib/keyboard';
 
 export interface ComposerProps {
   input: string;
@@ -26,6 +28,8 @@ export interface ComposerProps {
   autoFocus?: boolean;
   connectors?: ConnectorToggleProps;
   onSubmit: (e: FormEvent<HTMLFormElement>, files: File[]) => void;
+  // Files of a send that failed, handed back so they can be sent again.
+  returnedFiles?: File[] | null;
   stoppable?: boolean;
   onStop?: () => void;
   aboveInput?: ReactNode;
@@ -47,6 +51,7 @@ export function Composer({
   autoFocus = false,
   connectors = DEFAULT_CONNECTORS,
   onSubmit,
+  returnedFiles = null,
   stoppable = false,
   onStop,
   aboveInput,
@@ -54,7 +59,7 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const {attachments, onFilesChanged, removeAttachment, clearAttachments} =
-    useComposerAttachments();
+    useComposerAttachments(returnedFiles);
   const {connectorsOpen, setConnectorsOpen, sourceControlsRef} =
     useConnectorsMenu();
   const {status} = useLaunchStatus();
@@ -124,7 +129,7 @@ export function Composer({
           )}
           onChange={event => setInput(event.target.value)}
           onKeyDown={event => {
-            if (event.key !== 'Enter' || event.shiftKey) return;
+            if (!isSubmitEnter(event)) return;
             event.preventDefault();
             // requestSubmit ignores a disabled submit button.
             if (!submitDisabled) event.currentTarget.form?.requestSubmit();
@@ -193,9 +198,18 @@ function useAttachmentPreviewCleanup(attachments: ComposerAttachment[]) {
   }, []);
 }
 
-function useComposerAttachments() {
+function useComposerAttachments(returnedFiles: File[] | null) {
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   useAttachmentPreviewCleanup(attachments);
+
+  useEffect(() => {
+    if (!returnedFiles?.length) return;
+    setAttachments(current => {
+      const shown = new Set(current.map(attachment => attachment.file));
+      const missing = returnedFiles.filter(file => !shown.has(file));
+      return [...missing.map(fileToAttachment), ...current];
+    });
+  }, [returnedFiles]);
 
   // Reset the file input so picking the same file still fires change.
   function onFilesChanged(e: ChangeEvent<HTMLInputElement>) {
@@ -457,6 +471,7 @@ function SourceControls(props: SourceControlsProps) {
         className="reference-file-input absolute size-px overflow-hidden whitespace-nowrap [clip-path:inset(50%)] [clip:rect(0_0_0_0)]"
         type="file"
         multiple
+        accept={DOCUMENT_ACCEPT}
         aria-label="Upload files"
         onChange={onFilesChanged}
         tabIndex={-1}

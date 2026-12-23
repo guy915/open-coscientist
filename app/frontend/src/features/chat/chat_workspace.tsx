@@ -15,7 +15,13 @@ import {
   useParams,
   type NavigateFunction,
 } from 'react-router-dom';
-import {Button, IconButton, Toast, ErrorNotice} from '@/shared/ui';
+import {
+  Button,
+  IconButton,
+  Toast,
+  ErrorNotice,
+  UnavailableNotice,
+} from '@/shared/ui';
 import {conciseTitle} from '@/shared/lib/text';
 import {HEADER_TITLE_EVENT, NEW_CHAT_EVENT} from '@/shared/lib/dom_events';
 import {useIsMobile} from '@/shared/hooks/dom';
@@ -97,21 +103,30 @@ export function ChatWorkspace() {
 
   // A reopened chat shows nothing until its transcript lands, not the home
   // page underneath it.
+  const {unavailableChat, retryChatLoad} = linkedDraftRecovery;
+  const loadFailure =
+    chatId && !session.hasConversation && unavailableChat?.id === chatId
+      ? unavailableChat
+      : null;
   const awaitingTranscript =
-    Boolean(chatId) &&
-    !session.hasConversation &&
-    linkedDraftRecovery.unavailableChatId !== chatId;
+    Boolean(chatId) && !session.hasConversation && !loadFailure;
 
   return (
     <div className="reference-workspace grid h-full min-h-full grid-cols-[minmax(0,1fr)] gap-4 phone:flex phone:min-h-0 phone:flex-1 phone:flex-col">
       <div className="reference-workspace-main relative flex h-full min-h-0 min-w-0 flex-col phone:flex-1">
-        {session.hasConversation || awaitingTranscript ? (
+        {loadFailure ? (
+          <ChatUnavailable
+            missing={loadFailure.missing}
+            onRetry={retryChatLoad}
+          />
+        ) : session.hasConversation || awaitingTranscript ? (
           <ConversationView
             scrollRef={scrollRef}
             timelineItems={timelineItems}
             composerRef={composerRef}
             session={session}
             connectors={connectors}
+            loading={awaitingTranscript}
           />
         ) : (
           <>
@@ -131,6 +146,31 @@ export function ChatWorkspace() {
         <ToastPortal toast={toast} />
       </div>
     </div>
+  );
+}
+
+function ChatUnavailable({
+  missing,
+  onRetry,
+}: {
+  missing: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <UnavailableNotice
+      title={missing ? 'Chat not found' : 'This chat did not load'}
+      action={
+        missing ? undefined : (
+          <Button variant="outlined" onClick={onRetry}>
+            Try again
+          </Button>
+        )
+      }
+    >
+      {missing
+        ? 'It may have been deleted, or it belongs to another browser. Chats open only in the browser that created them.'
+        : 'Check your connection, then try again.'}
+    </UnavailableNotice>
   );
 }
 
@@ -366,8 +406,10 @@ interface ConversationViewProps {
     | 'handleStop'
     | 'interview'
     | 'handleAnswerQuestions'
+    | 'returnedFiles'
   >;
   connectors: ConnectorToggleProps;
+  loading: boolean;
 }
 
 function ConversationView(props: ConversationViewProps) {
@@ -383,6 +425,7 @@ function ConversationView(props: ConversationViewProps) {
         scrollRef={props.scrollRef}
         session={props.session}
         connectors={props.connectors}
+        loading={props.loading}
       />
     </>
   );
@@ -430,8 +473,11 @@ interface ComposerSectionProps {
     | 'handleStop'
     | 'interview'
     | 'handleAnswerQuestions'
+    | 'returnedFiles'
   >;
   connectors: ConnectorToggleProps;
+  // A message sent before the transcript lands would open a second chat.
+  loading: boolean;
 }
 
 // Only the composer catches input; its transparent fade stays click-through
@@ -459,7 +505,8 @@ function ComposerSection(props: ComposerSectionProps) {
           input={input}
           setInput={setInput}
           inConversation
-          busy={isStarting}
+          busy={isStarting || props.loading}
+          returnedFiles={props.session.returnedFiles}
           autoFocus
           connectors={props.connectors}
           onSubmit={handleSubmit}

@@ -177,7 +177,7 @@ function SummaryStats({payload}: {payload: ReportPayload | undefined}) {
       {stats.map(([label, value]) => (
         <Card key={label} size="tile">
           <dt className="text-sm text-cosci-muted">{label}</dt>
-          <dd className="mt-1 text-2xl font-medium">{value}</dd>
+          <dd className="ms-0 mt-1 text-2xl font-medium">{value}</dd>
         </Card>
       ))}
     </dl>
@@ -668,8 +668,8 @@ function InsightList({title, values}: {title: string; values: string[]}) {
     <div>
       <h4 className={REPORT_H4_CLASSES}>{title}</h4>
       <ul className={REPORT_LIST_CLASSES}>
-        {items.map(item => (
-          <li key={item}>{item}</li>
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
         ))}
       </ul>
     </div>

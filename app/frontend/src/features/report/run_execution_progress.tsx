@@ -1,9 +1,10 @@
 import type {Run} from '@/shared/api/runs';
+import {phaseTitle} from './run_detail_activity_log';
 
 function activeTaskLabel(run: Run): string {
   const activeTask = run.execution_progress?.active_task;
-  if (activeTask) return humanizeTask(activeTask);
-  if (run.latest_stage) return humanizeTask(run.latest_stage);
+  if (activeTask) return taskTitle(activeTask);
+  if (run.latest_stage) return taskTitle(run.latest_stage);
   return 'Waiting for Supervisor allocation';
 }
 
@@ -48,9 +49,8 @@ export function RunExecutionProgress({run}: {run: Run}) {
   );
 }
 
-function humanizeTask(value: string): string {
-  return value
-    .replaceAll('.', ' ')
-    .replaceAll('_', ' ')
-    .replace(/\b\w/g, letter => letter.toUpperCase());
+// Queue names carry their executor ("engine.ranking"); readers see the same
+// wording as the activity log.
+function taskTitle(value: string): string {
+  return phaseTitle(value.replace(/^engine\./, ''));
 }

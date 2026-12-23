@@ -78,10 +78,12 @@ export function listDemoRuns(): Promise<Run[]> {
 }
 
 // A failing owned/demo source must not prevent loading the other history.
-export async function loadRunHistory(): Promise<Run[]> {
+// A source that fails to load keeps the rows it last returned, so one lost
+// request cannot empty the list or stop the refresh of an active run.
+export async function loadRunHistory(shown: Run[] = []): Promise<Run[]> {
   const [ownedRuns, demoRuns] = await Promise.all([
-    listRuns().catch(() => [] as Run[]),
-    listDemoRuns().catch(() => [] as Run[]),
+    listRuns().catch(() => shown.filter(run => !run.is_demo)),
+    listDemoRuns().catch(() => shown.filter(run => run.is_demo)),
   ]);
   const byId = new Map([...ownedRuns, ...demoRuns].map(run => [run.id, run]));
   return [...byId.values()].sort((a, b) => b.updated_at - a.updated_at);

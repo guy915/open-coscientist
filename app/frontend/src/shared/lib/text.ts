@@ -12,8 +12,23 @@ export function conciseTitle(goal: string, maxChars = 52): string {
 // as M.tuberculosis remain intact.
 export function firstSentenceClause(text: string): string {
   const source = (text ?? '').trim();
-  const sentenceEnd = source.search(/[.?!;](\s|$)/);
-  return (sentenceEnd >= 0 ? source.slice(0, sentenceEnd) : source).trim();
+  for (const match of source.matchAll(/[.?!;](?=\s|$)/g)) {
+    if (match[0] === '.' && endsInAbbreviation(source, match.index)) continue;
+    return source.slice(0, match.index).trim();
+  }
+  return source;
+}
+
+// "S. aureus" and "e.g. sepsis" do not end a sentence at their period.
+function endsInAbbreviation(source: string, period: number): boolean {
+  const before = source.slice(0, period);
+  if (/(^|[\s(])(e\.g|i\.e|vs|cf|spp|subsp|et al)$/i.test(before)) {
+    return source.slice(period + 1).trim() !== '';
+  }
+  return (
+    /(^|[\s(])\p{Lu}$/u.test(before) &&
+    /^\s+\p{Ll}/u.test(source.slice(period + 1))
+  );
 }
 
 // Only lowercase ASCII first words may change: scientific forms such as mRNA
@@ -137,6 +152,11 @@ function titleWord(word: string, edge: boolean): string {
   return `${lead}${core.charAt(0).toUpperCase()}${core.slice(1)}${tail}`;
 }
 
+// The word after an abbreviated genus keeps its lower case: S. aureus.
+function isSpeciesEpithet(previous: string | undefined): boolean {
+  return /^[^\p{L}\p{N}]*\p{Lu}[a-z]?\.$/u.test(previous ?? '');
+}
+
 export function titleCase(text: string): string {
   const words = text.split(/(\s+)/);
   const last = words.length - 1;
@@ -144,7 +164,9 @@ export function titleCase(text: string): string {
     .map((word, index) =>
       /^\s*$/.test(word)
         ? word
-        : titleWord(word, index === 0 || index === last),
+        : isSpeciesEpithet(words[index - 2])
+          ? word
+          : titleWord(word, index === 0 || index === last),
     )
     .join('');
 }

@@ -28,6 +28,7 @@ import {
 import {readPendingCreateIntent} from './chat_session_start_run';
 import type {LinkedDraftRecovery, useChatSession} from './use_chat_session';
 import {displayTitle} from '@/shared/lib/titles';
+import {httpStatus} from '@/shared/lib/errors';
 
 type ChatSession = ReturnType<typeof useChatSession>;
 
@@ -252,12 +253,17 @@ function alreadyShowing(
   return applied === chatId || session.interview?.id === chatId;
 }
 
+export interface ChatLoadFailure {
+  unavailableChat: {id: string; missing: boolean} | null;
+  retryChatLoad: () => void;
+}
+
 // Live chats put their own ID in the URL; leave them untouched rather than
 // replacing an ongoing conversation with itself.
 export function useChatRehydration(
   session: ChatSession,
   chatId: string | undefined,
-): LinkedDraftRecovery & {unavailableChatId: string | null} {
+): LinkedDraftRecovery & ChatLoadFailure {
   const {chats} = useChatHistoryContext();
   const {history} = useRunHistoryContext();
   const appliedRef = useRef<string | null>(null);
@@ -270,9 +276,13 @@ export function useChatRehydration(
     useState<RehydratedAnnouncement | null>(null);
   const [linkedRun, setLinkedRun] = useState<LinkedRun | null>(null);
   const [lookupRetry, setLookupRetry] = useState(0);
-  const [unavailableChatId, setUnavailableChatId] = useState<string | null>(
-    null,
-  );
+  const [unavailableChat, setUnavailableChat] =
+    useState<ChatLoadFailure['unavailableChat']>(null);
+  const [loadRetry, setLoadRetry] = useState(0);
+  const retryChatLoad = useCallback(() => {
+    setUnavailableChat(null);
+    setLoadRetry(current => current + 1);
+  }, []);
   const retryLinkedRunLookup = useCallback(
     () => setLookupRetry(current => current + 1),
     [],
@@ -302,16 +312,21 @@ export function useChatRehydration(
         // and would otherwise make the second skip an unloaded chat.
         appliedRef.current = chatId;
         applyInterview(sessionRef.current, interview);
-      } catch {
-        // Missing and other-owner chats are equally inaccessible; leave nothing
-        // to reopen and let the rail remove the row on its next refresh.
-        if (!cancelled) setUnavailableChatId(chatId);
+      } catch (error) {
+        // Missing and other-owner chats are equally inaccessible; any other
+        // failure can pass, so it offers another try.
+        if (!cancelled) {
+          setUnavailableChat({
+            id: chatId,
+            missing: httpStatus(error) === 404,
+          });
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [chatId]);
+  }, [chatId, loadRetry]);
 
   // Interview links commit before start succeeds; read the owned run status
   // before treating its draft as started.
@@ -389,7 +404,8 @@ export function useChatRehydration(
     ...recoverySummary(currentLinked),
     status: recoveryStatus(currentLinked),
     retryStatusLookup: retryLinkedRunLookup,
-    unavailableChatId,
+    unavailableChat,
+    retryChatLoad,
   };
 }
 
