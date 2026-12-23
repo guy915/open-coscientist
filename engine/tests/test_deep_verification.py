@@ -9,6 +9,8 @@ import co_scientist.science.reflection.deep_verification as leaf
 from co_scientist.domains.research_state.models import Hypothesis
 from co_scientist.domains.research_state.state import WorkflowState
 from co_scientist.science import evidence_context as dve
+from co_scientist.science.reflection import review_evidence
+from co_scientist.science.reflection.review_gate import VERIFICATION_QUERIES_KEY
 from co_scientist.science.reflection import deep_verification as dv
 from tests._llm_fake import mock_call_llm_json
 from tests._state import (
@@ -82,27 +84,8 @@ async def test_blocked_ideas_are_not_verified(
     assert not dv.verification_issued(blocked)
 
 
-async def test_verification_grounds_probes_in_corpus_when_mcp_down(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    first = {
-        "probes": [
-            {
-                "question": "Does sertraline dissipate proton motive force?",
-                "answer": "Unknown.",
-                "reasoning": "The corpus does not resolve it.",
-                "assumption_is_fundamental": True,
-                "search_query": "sertraline proton motive force",
-            }
-        ],
-        "verdict": "weakened",
-        "overall_assessment": "Evidence is missing.",
-    }
-    final = dict(first, verdict="holds")
-    call = AsyncMock(side_effect=[first, final])
-    monkeypatch.setattr(leaf, "call_llm_json", call)
-
-    state = make_state(
+def _corpus_state(**overrides: object) -> WorkflowState:
+    return make_state(
         hypotheses=[_finalist("leader", elo_rating=2000)],
         articles=[
             make_article(
@@ -125,20 +108,69 @@ async def test_verification_grounds_probes_in_corpus_when_mcp_down(
         model_name="test/model",
         run_id="r1",
         mcp_available=False,
+        **overrides,
     )
+
+
+async def test_a_finalist_without_review_queries_pays_one_cheap_query_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The discarded first verification answer used to cost a full call."""
+    verification = AsyncMock(return_value=make_verification_response(verdict="holds"))
+    queries = AsyncMock(return_value={"queries": ["sertraline proton motive force"]})
+    monkeypatch.setattr(leaf, "call_llm_json", verification)
+    monkeypatch.setattr(review_evidence, "call_llm_json", queries)
+
+    output = await dv.deep_verification_node(_corpus_state())
+
+    assert verification.await_count == 1
+    assert queries.await_count == 1
+    prompt = verification.await_args_list[0].kwargs["prompt"]
+    assert "Targeted evidence" in prompt
+    probe_evidence = prompt.split("Targeted evidence", 1)[1]
+    assert "Sertraline membrane study" in probe_evidence
+    assert "Unrelated ecology survey" not in probe_evidence
+    assert "Retracted sertraline study" not in prompt
+    hypothesis = output["hypotheses"][0]
+    result_errors = hypothesis.enrichments["deep_verification"]["retrieval_errors"]
+    assert dve.CORPUS_FALLBACK_NOTE in result_errors
+    assert hypothesis.deep_verification_verdict == "holds"
+    assert output["metrics"].llm_calls == 2
+
+
+async def test_a_failed_query_call_still_verifies_once_without_targeted_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    verification = AsyncMock(return_value=make_verification_response(verdict="holds"))
+    monkeypatch.setattr(leaf, "call_llm_json", verification)
+    monkeypatch.setattr(
+        review_evidence, "call_llm_json", AsyncMock(side_effect=RuntimeError("no queries"))
+    )
+
+    output = await dv.deep_verification_node(_corpus_state())
+
+    assert verification.await_count == 1
+    assert "Targeted evidence" not in verification.await_args_list[0].kwargs["prompt"]
+    assert output["hypotheses"][0].deep_verification_verdict == "holds"
+
+
+async def test_review_queries_replace_the_query_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    verification = AsyncMock(return_value=make_verification_response(verdict="holds"))
+    queries = AsyncMock(return_value={"queries": ["never used"]})
+    monkeypatch.setattr(leaf, "call_llm_json", verification)
+    monkeypatch.setattr(review_evidence, "call_llm_json", queries)
+    state = _corpus_state()
+    state["hypotheses"][0].enrichments[VERIFICATION_QUERIES_KEY] = [
+        "sertraline proton motive force"
+    ]
 
     output = await dv.deep_verification_node(state)
 
-    assert call.await_count == 2
-    second_prompt = call.await_args_list[1].kwargs["prompt"]
-    assert "Targeted probe evidence" in second_prompt
-    probe_evidence = second_prompt.split("Targeted probe evidence", 1)[1]
-    assert "Sertraline membrane study" in probe_evidence
-    assert "Unrelated ecology survey" not in probe_evidence
-    assert "Retracted sertraline study" not in second_prompt
-    result_errors = output["hypotheses"][0].enrichments["deep_verification"]["retrieval_errors"]
-    assert dve.CORPUS_FALLBACK_NOTE in result_errors
-    assert output["hypotheses"][0].deep_verification_verdict == "holds"
+    assert queries.await_count == 0
+    assert verification.await_count == 1
+    assert output["metrics"].llm_calls == 1
 
 
 async def test_undermined_needs_a_failing_fundamental_assumption(

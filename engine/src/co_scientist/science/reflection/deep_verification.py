@@ -29,7 +29,6 @@ from co_scientist.science.evidence_context import (
     PUBLIC_SNIPPET_CHARS,
     EvidenceCaps,
     _augment_evidence_context_with_meta_review,
-    _probe_queries,
     _retrieve_probe_evidence,
     _retrieved_evidence_context,
     build_evidence_context,
@@ -39,12 +38,14 @@ from co_scientist.science.evidence_context import (
 )
 from co_scientist.science.prompts import get_deep_verification_prompt
 from co_scientist.science.reflection.review_evidence import (
+    plan_hypothesis_queries,
+)
+from co_scientist.science.reflection.review_evidence import (
     with_researched as _with_researched,
 )
 from co_scientist.science.reflection.review_gate import VERIFICATION_QUERIES_KEY
 from co_scientist.science.scheduling.funnel import finalists
 from co_scientist.science.schemas.review import (
-    DEEP_VERIFICATION_MAX_DECONTEXTUALIZATIONS,
     DEEP_VERIFICATION_MAX_SUB_ASSUMPTIONS,
 )
 
@@ -252,31 +253,15 @@ async def _verify_with_probes(
     context: _VerificationContext,
     evidence_context: str,
 ) -> dict[str, Any]:
-    """Reuse already-funded research. A finalist review's queries retrieve
-    before the one call; without them, the probe retry buys one round."""
+    """One verification call. A finalist review's queries retrieve before it;
+    without them (a reworked idea, a failed review) the cheap query call
+    stands in, instead of a full verification whose answer is discarded."""
     queries = _review_queries(hypothesis)
-    if queries:
-        return await _verify_once(hypothesis, context, evidence_context, queries)
-    initial = await _call_verification(hypothesis, context, evidence_context)
-    queries = _probe_queries(initial)
-    probed, retrieval_errors = await _retrieve_probe_evidence(context.state, queries)
-    articles = _with_researched(context.state, hypothesis, probed)
-    if not articles:
-        initial["retrieval_queries"] = queries
-        initial["retrieval_errors"] = retrieval_errors
-        initial["retrieved_articles"] = []
-        initial["verification_llm_calls"] = 1
-        return initial
-    targeted_context = _retrieved_evidence_context(articles)
-    result = await _call_verification(
-        hypothesis,
-        context,
-        f"{evidence_context}\n\nTargeted probe evidence:\n{targeted_context}",
-    )
-    result["retrieval_queries"] = queries
-    result["retrieval_errors"] = retrieval_errors
-    result["retrieved_articles"] = [article.to_dict() for article in articles]
-    result["verification_llm_calls"] = 2
+    planning_calls = 0
+    if not queries:
+        queries, planning_calls = await plan_hypothesis_queries(context.state, hypothesis)
+    result = await _verify_once(hypothesis, context, evidence_context, queries)
+    result["verification_llm_calls"] = 1 + planning_calls
     return result
 
 
@@ -303,7 +288,6 @@ async def _verify_once(
     result["retrieval_queries"] = queries
     result["retrieval_errors"] = retrieval_errors
     result["retrieved_articles"] = [article.to_dict() for article in articles]
-    result["verification_llm_calls"] = 1
     return result
 
 
@@ -338,9 +322,6 @@ def _bounded_verification(result: dict[str, Any]) -> dict[str, Any]:
     bounded = dict(result)
     bounded["sub_assumptions"] = list(
         (result.get("sub_assumptions") or [])[:DEEP_VERIFICATION_MAX_SUB_ASSUMPTIONS]
-    )
-    bounded["decontextualizations"] = list(
-        (result.get("decontextualizations") or [])[:DEEP_VERIFICATION_MAX_DECONTEXTUALIZATIONS]
     )
     return bounded
 

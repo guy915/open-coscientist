@@ -11,6 +11,7 @@ from co_scientist.platform.retrieval.article import Article
 from co_scientist.science.prompts.loading import load_prompt_with_schema
 from co_scientist.science.reflection import comprehensive_reflection as cr
 from co_scientist.science.reflection import deep_verification as dv
+from co_scientist.science.reflection import review_evidence
 from co_scientist.science.reflection.review_gate import ReviewType
 from tests._llm_fake import mock_call_llm_json
 from tests._state import make_hypothesis, make_review, make_state, make_verification_response
@@ -186,21 +187,27 @@ async def test_verification_searches_the_review_queries_before_one_call(
     assert result["retrieval_queries"] == ["X Y binding"]
 
 
-async def test_verification_without_review_queries_keeps_its_probe_round(
+async def test_verification_without_review_queries_plans_them_cheaply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    probe = make_verification_response(
-        probes=[{"question": "q", "answer": "a", "reasoning": "r", "search_query": "X Y"}]
-    )
-    fake = mock_call_llm_json(monkeypatch, dv, probe)
+    """A reworked idea has no finalist review; one query call replaces a full
+    verification whose answer was only mined for search terms."""
+    fake = mock_call_llm_json(monkeypatch, dv, make_verification_response())
+    planner = mock_call_llm_json(monkeypatch, review_evidence, {"queries": ["X Y binding"]})
+    searched: list[list[str]] = []
 
-    async def retrieve(_state: object, _queries: list[str]) -> tuple[list[Article], list[str]]:
+    async def retrieve(_state: object, queries: list[str]) -> tuple[list[Article], list[str]]:
+        searched.append(queries)
         return [Article(title="Probe paper", source_id="p1", abstract="evidence")], []
 
     monkeypatch.setattr(dv, "_retrieve_probe_evidence", retrieve)
 
-    result = await dv.verify_hypothesis(make_state(), _finalist())
+    result = await dv.verify_hypothesis(make_state(mcp_available=True), _finalist())
 
     assert result is not None
-    assert fake.await_count == 2
+    assert planner.await_count == 1
+    assert fake.await_count == 1
+    assert searched == [["X Y binding"]]
+    assert "Probe paper" in fake.call_args.kwargs["prompt"]
     assert result["verification_llm_calls"] == 2
+    assert result["retrieval_queries"] == ["X Y binding"]
