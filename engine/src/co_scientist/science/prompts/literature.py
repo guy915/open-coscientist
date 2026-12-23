@@ -12,7 +12,11 @@ from co_scientist.science.prompts.generation_draft import (
     build_tool_instructions,
     format_articles_metadata,
 )
-from co_scientist.science.prompts.loading import _build_prompt, load_prompt
+from co_scientist.science.prompts.loading import (
+    _build_prompt,
+    load_prompt,
+    load_prompt_with_schema,
+)
 from co_scientist.science.prompts.untrusted import untrusted_evidence
 
 
@@ -174,6 +178,23 @@ def get_hypothesis_novelty_analysis_prompt(
             "paper_evidence": untrusted_evidence(
                 "retrieved paper",
                 {"title": title, "authors": authors, "year": year, "fulltext": fulltext},
+            ),
+        },
+    )
+
+
+def get_hypothesis_novelty_batch_prompt(
+    hypothesis_text: str,
+    papers: list[dict[str, Any]],
+) -> tuple[str, dict[str, Any] | None]:
+    """`papers` are title/authors/year/fulltext records, numbered from 1."""
+    return load_prompt_with_schema(
+        "hypothesis_novelty_analysis_batch",
+        {
+            "hypothesis_text": untrusted_evidence("draft hypothesis", hypothesis_text),
+            "paper_evidence": "\n\n".join(
+                f"### Paper {number}\n" + untrusted_evidence("retrieved paper", paper)
+                for number, paper in enumerate(papers, start=1)
             ),
         },
     )

@@ -65,7 +65,7 @@ def realistic_answer(prompt: str, content: str, schema_name: str) -> str:
         return f"{content}\nHYPOTHESIS: the panel agrees on the proposal above."
     if schema_name == "response" and any(f'"{key}": {{}}' in content for key in _CITATION_KEYS):
         return json.dumps(_cite_as_lists(json.loads(content)))
-    if schema_name == "paper_analysis_batch":
+    if schema_name in {"paper_analysis_batch", "hypothesis_novelty_analysis_batch"}:
         return _analysis_per_paper(prompt, content)
     if schema_name not in _RANKING_SCHEMAS:
         return content

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 from co_scientist.core.constants import (
     DEEP_HYPOTHESIS_MAX_TOKENS,
+    DEFAULT_MAX_TOKENS,
     EXTENDED_MAX_TOKENS,
     GENERATE_LIT_TOOL_MAX_PAPERS,
     HIGH_TEMPERATURE,
@@ -45,8 +46,10 @@ from co_scientist.science.generation.literature_tools.draft import (
 from co_scientist.science.prompts import (
     ValidationSynthesisRequest,
     get_hypothesis_novelty_analysis_prompt,
+    get_hypothesis_novelty_batch_prompt,
     get_validation_synthesis_prompt_with_tools,
 )
+from co_scientist.science.prompts.context_budget import bounded_excerpt, select_evidence_excerpt
 from co_scientist.science.schemas import HYPOTHESIS_NOVELTY_ANALYSIS_SCHEMA
 
 logger = logging.getLogger(__name__)
@@ -182,30 +185,10 @@ async def _search_papers_for_hypothesis(
     return await _search_papers_legacy_fallback(hypothesis_text, ctx, max_papers)
 
 
-_PaperAnalyzer = Callable[
-    [str, int, str, dict[str, Any], str],
-    Awaitable[dict[str, Any] | None],
+_DraftAnalyzer = Callable[
+    [str, int, dict[str, dict[str, Any]], str],
+    Awaitable[tuple[list[dict[str, Any]], int]],
 ]
-
-
-async def _gather_novelty_analyses(
-    novelty_analysis_tasks: list[Awaitable[dict[str, Any] | None]],
-    idx: int,
-) -> list[dict[str, Any]]:
-    logger.info(
-        "Running %s novelty analyses in parallel for hypothesis %s",
-        len(novelty_analysis_tasks),
-        idx,
-    )
-    novelty_analyses_results = await asyncio.gather(*novelty_analysis_tasks)
-
-    novelty_analyses = [a for a in novelty_analyses_results if a is not None]
-    logger.info(
-        "Completed %s novelty analyses for hypothesis %s",
-        len(novelty_analyses),
-        idx,
-    )
-    return novelty_analyses
 
 
 async def _run_parallel_novelty_analyses(
@@ -213,19 +196,15 @@ async def _run_parallel_novelty_analyses(
     idx: int,
     papers: dict[str, dict[str, Any]],
     model_name: str,
-    analyze_paper: _PaperAnalyzer,
-) -> list[dict[str, Any]]:
-
-    novelty_analysis_tasks = [
-        analyze_paper(hypothesis_text, idx, paper_id, metadata, model_name)
-        for paper_id, metadata in papers.items()
-    ]
-
-    if not novelty_analysis_tasks:
+    analyze_papers: _DraftAnalyzer,
+) -> tuple[list[dict[str, Any]], int]:
+    if not papers:
         logger.warning("No papers with fulltext found for hypothesis %s", idx)
-        return []
-
-    return await _gather_novelty_analyses(novelty_analysis_tasks, idx)
+        return [], 0
+    logger.info("Running novelty analysis of %s papers for hypothesis %s", len(papers), idx)
+    analyses, calls = await analyze_papers(hypothesis_text, idx, papers, model_name)
+    logger.info("Completed %s novelty analyses for hypothesis %s", len(analyses), idx)
+    return analyses, calls
 
 
 async def _search_papers_for_draft(
@@ -254,7 +233,7 @@ async def _gather_hypothesis_novelty_analyses(
     draft: dict[str, str],
     model_name: str,
     search_ctx: _NoveltySearchContext,
-    analyze_paper: _PaperAnalyzer,
+    analyze_papers: _DraftAnalyzer,
 ) -> dict[str, Any]:
 
     hypothesis_text = draft.get("hypothesis") or draft.get("text", "")
@@ -269,18 +248,23 @@ async def _gather_hypothesis_novelty_analyses(
             "search_status": "unknown",
             "failed_sources": [source],
         }
-    novelty_analyses = await _run_parallel_novelty_analyses(
-        hypothesis_text, idx, papers, model_name, analyze_paper
+    novelty_analyses, novelty_calls = await _run_parallel_novelty_analyses(
+        hypothesis_text, idx, papers, model_name, analyze_papers
     )
 
-    return {"draft": draft, "novelty_analyses": novelty_analyses, "search_status": "ok"}
+    return {
+        "draft": draft,
+        "novelty_analyses": novelty_analyses,
+        "novelty_calls": novelty_calls,
+        "search_status": "ok",
+    }
 
 
 async def _run_novelty_analysis_stage(
     draft_hypotheses: list[dict[str, str]],
     state: WorkflowState,
     search_ctx: _NoveltySearchContext,
-    analyze_paper: _PaperAnalyzer,
+    analyze_papers: _DraftAnalyzer,
 ) -> list[dict[str, Any]]:
     model_name = state["model_name"]
     total_drafts = len(draft_hypotheses)
@@ -291,7 +275,7 @@ async def _run_novelty_analysis_stage(
     async def _for_draft(idx: int, draft: dict[str, str]) -> dict[str, Any]:
         async with semaphore:
             return await _gather_hypothesis_novelty_analyses(
-                idx, total_drafts, draft, model_name, search_ctx, analyze_paper
+                idx, total_drafts, draft, model_name, search_ctx, analyze_papers
             )
 
     return list(
@@ -709,6 +693,114 @@ async def _analyze_paper_novelty(
     }
 
 
+# A draft's few papers share one call; the budget is split evenly and each
+# paper contributes the passages closest to the hypothesis.
+_NOVELTY_BATCH_PAPER_CHARS = 20_000
+
+_NOVELTY_ASSESSMENTS = frozenset({"overlapping", "complementary", "orthogonal", "addresses_gaps"})
+
+
+def _novelty_excerpt(fulltext: str, query: str, limit: int) -> str:
+    text = strip_citation_markers(fulltext)
+    if len(text) <= limit:
+        return text
+    if "\n\n" not in text:
+        return bounded_excerpt(text, limit)
+    return select_evidence_excerpt(text, query, limit)
+
+
+def _batched_novelty_entries(
+    response: dict[str, Any], ordered: list[tuple[str, dict[str, Any]]]
+) -> dict[str, dict[str, Any]]:
+    entries: dict[str, dict[str, Any]] = {}
+    for entry in response.get("analyses") or []:
+        if not isinstance(entry, dict):
+            continue
+        number = entry.get("paper_index")
+        if not isinstance(number, int) or isinstance(number, bool):
+            continue
+        if not 1 <= number <= len(ordered):
+            continue
+        paper_id, metadata = ordered[number - 1]
+        analysis = {key: value for key, value in entry.items() if key != "paper_index"}
+        if paper_id in entries or analysis.get("novelty_assessment") not in _NOVELTY_ASSESSMENTS:
+            continue
+        entries[paper_id] = {
+            "paper_metadata": _build_paper_metadata(paper_id, metadata),
+            "analysis": analysis,
+        }
+    return entries
+
+
+async def _analyze_papers_novelty_in_one_call(
+    hypothesis_text: str,
+    ordered: list[tuple[str, dict[str, Any]]],
+    model_name: str,
+) -> dict[str, dict[str, Any]]:
+    """A paper the answer omits or garbles is analyzed on its own afterwards."""
+    limit = _NOVELTY_BATCH_PAPER_CHARS // len(ordered)
+    prompt, schema = get_hypothesis_novelty_batch_prompt(
+        hypothesis_text,
+        [
+            {
+                "title": metadata.get("title", "Unknown"),
+                "authors": metadata.get("authors", []),
+                "year": metadata.get("year"),
+                "fulltext": _novelty_excerpt(metadata.get("fulltext", ""), hypothesis_text, limit),
+            }
+            for _, metadata in ordered
+        ],
+    )
+    try:
+        response = await call_llm_json(
+            prompt=prompt,
+            spec=CompletionSpec(
+                role="novelty",
+                model_name=model_name,
+                max_tokens=min(DEFAULT_MAX_TOKENS * len(ordered), 2 * EXTENDED_MAX_TOKENS),
+                temperature=HIGH_TEMPERATURE,
+                json_schema=schema,
+            ),
+            options=LLMCallOptions(prompt_name="hypothesis_novelty_analysis_batch"),
+        )
+    except TASK_CONTROL_FLOW_ERRORS:
+        raise
+    except Exception as exc:
+        logger.error("Batched novelty analysis failed; analyzing papers individually: %s", exc)
+        return {}
+    return _batched_novelty_entries(response, ordered)
+
+
+async def _analyze_papers_novelty(
+    hypothesis_text: str,
+    hypothesis_idx: int,
+    papers: dict[str, dict[str, Any]],
+    model_name: str,
+) -> tuple[list[dict[str, Any]], int]:
+    ordered = list(papers.items())
+    batched: dict[str, dict[str, Any]] = {}
+    calls = 0
+    if len(ordered) > 1:
+        calls = 1
+        batched = await _analyze_papers_novelty_in_one_call(hypothesis_text, ordered, model_name)
+    pending = [(paper_id, meta) for paper_id, meta in ordered if paper_id not in batched]
+    singles = await asyncio.gather(
+        *(
+            _analyze_paper_novelty(hypothesis_text, hypothesis_idx, paper_id, meta, model_name)
+            for paper_id, meta in pending
+        )
+    )
+    individually = {
+        paper_id: result for (paper_id, _), result in zip(pending, singles, strict=True) if result
+    }
+    analyses = [
+        batched.get(paper_id) or individually[paper_id]
+        for paper_id, _ in ordered
+        if paper_id in batched or paper_id in individually
+    ]
+    return analyses, calls + len(pending)
+
+
 async def _invoke_synthesis_llm(
     call_inputs: _SynthesisCallInputs,
     batch_label: str,
@@ -825,7 +917,7 @@ async def _run_validate_novelty_stage(
         draft_hypotheses,
         state,
         search_ctx,
-        analyze_paper=_analyze_paper_novelty,
+        analyze_papers=_analyze_papers_novelty,
     )
 
 
@@ -856,7 +948,8 @@ def _count_validation_llm_calls(
     """Legacy node metrics are a floor; failed calls, retries and tool turns
     remain counted by transport telemetry."""
     novelty_calls = sum(
-        len(item.get("novelty_analyses") or []) for item in hypotheses_with_analyses
+        int(item.get("novelty_calls", len(item.get("novelty_analyses") or [])))
+        for item in hypotheses_with_analyses
     )
     synthesis_calls = len(_batch_hypotheses_for_synthesis(hypotheses_with_analyses))
     return novelty_calls + synthesis_calls

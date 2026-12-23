@@ -111,6 +111,27 @@ HYPOTHESIS_NOVELTY_ANALYSIS_SCHEMA: dict[str, Any] = {
     ),
 }
 
+HYPOTHESIS_NOVELTY_ANALYSIS_BATCH_SCHEMA: dict[str, Any] = {
+    "name": "hypothesis_novelty_analysis_batch",
+    "strict": False,
+    "schema": obj(
+        {
+            "analyses": {
+                "type": "array",
+                "items": obj(
+                    {
+                        "paper_index": {
+                            "type": "integer",
+                            "description": "The paper's number in the prompt: 1 for Paper 1.",
+                        },
+                        **HYPOTHESIS_NOVELTY_ANALYSIS_SCHEMA["schema"]["properties"],
+                    }
+                ),
+            }
+        }
+    ),
+}
+
 # Shared schema objects must remain immutable across callers.
 _HYPOTHESIS_FIELD: dict[str, Any] = {
     "type": "string",
