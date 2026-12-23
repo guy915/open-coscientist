@@ -5,11 +5,11 @@ import itertools
 from collections.abc import Mapping
 from typing import Any
 
+from co_scientist.core.text_matching import coverage, tokenize
 from co_scientist.domains.research_state.proximity_edges import (
     PROXIMITY_METHOD,
     PROXIMITY_METHOD_VERSION,
 )
-from co_scientist.domains.research_state.text_utils import token_coverage
 
 # Round before admission so the stored similarity and floor decision agree, and
 # per-edge JSON cannot grow with full floating-point representations.
@@ -19,8 +19,14 @@ _SIMILARITY_DECIMALS = 3
 def pair_similarity(text_a: str, text_b: str) -> float:
     """Harmonic bidirectional coverage is Dice similarity, symmetric across
     lengths; Jaccard would dilute containment."""
-    coverage_a = token_coverage(text_a, text_b)
-    coverage_b = token_coverage(text_b, text_a)
+    return token_set_similarity(frozenset(tokenize(text_a)), frozenset(tokenize(text_b)))
+
+
+def token_set_similarity(tokens_a: frozenset[str], tokens_b: frozenset[str]) -> float:
+    """Quadratic pair counts re-tokenize the same idea once per opponent, so
+    the loop over a pool measures prepared token sets instead."""
+    coverage_a = coverage(tokens_a, tokens_b)
+    coverage_b = coverage(tokens_b, tokens_a)
     total = coverage_a + coverage_b
     if total == 0.0:
         return 0.0
@@ -134,10 +140,11 @@ def _computed_edges(
     """Sorted IDs preserve deterministic pair order; absent text is
     unmeasured, not evidence of zero similarity."""
     edges: list[dict[str, Any]] = []
+    tokens = {node_id: frozenset(tokenize(texts.get(node_id, ""))) for node_id in node_ids}
     for id_a, id_b in itertools.combinations(sorted(node_ids), 2):
         if frozenset({id_a, id_b}) in judged:
             continue
-        similarity = pair_similarity(texts.get(id_a, ""), texts.get(id_b, ""))
+        similarity = token_set_similarity(tokens[id_a], tokens[id_b])
         if similarity < PROXIMITY_EDGE_FLOOR:
             continue
         edges.append(
