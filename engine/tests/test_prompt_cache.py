@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import concurrent.futures
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -15,14 +14,7 @@ import pytest
 from co_scientist.core.exceptions import LLMContentFilteredError
 from co_scientist.core.prompt_cache import CacheablePrompt
 from co_scientist.platform.llm.profile import estimate_cost_usd
-from co_scientist.platform.llm.request.azure import LUNA, response_request
-from co_scientist.platform.llm.request.cache import (
-    HAIKU,
-    _azure_cache_key,
-    _key_calls,
-    apply_dispatch_cache_key,
-    apply_prompt_cache,
-)
+from co_scientist.platform.llm.request.cache import HAIKU, apply_prompt_cache
 from co_scientist.platform.llm.request.completion import _inject_schema_into_prompt
 from co_scientist.platform.llm.request.response import (
     _extract_completion_content,
@@ -31,7 +23,6 @@ from co_scientist.platform.llm.request.response import (
 from co_scientist.platform.llm.request.transport import complete_request
 from co_scientist.platform.llm.roles import scoped_call_policy
 from co_scientist.platform.llm.telemetry import scoped_telemetry
-from co_scientist.platform.telemetry.logging_setup import run_log_context
 
 
 @pytest.fixture(autouse=True)
@@ -214,7 +205,7 @@ def test_schema_suffix_keeps_trusted_boundaries_and_other_models_are_unchanged()
     assert isinstance(rendered, CacheablePrompt)
     assert rendered[: rendered.item_end] == original[: original.item_end]
     request = {"messages": [{"role": "user", "content": rendered}]}
-    apply_prompt_cache(request, LUNA)
+    apply_prompt_cache(request, "openrouter/z-ai/glm-5.3-flash")
     assert request["messages"][0]["content"] is rendered
 
 
@@ -224,59 +215,11 @@ def test_invalid_boundaries_refuse(run_end: int, item_end: int) -> None:
         CacheablePrompt("abc", run_end=run_end, item_end=item_end)
 
 
-def test_partition_keys_stay_under_fifteen_calls_in_a_rolling_minute(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    clock = [59.0]
-    monkeypatch.setattr("co_scientist.platform.llm.request.cache.time.monotonic", lambda: clock[0])
-    _key_calls.clear()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
-        keys = list(pool.map(lambda _: _azure_cache_key("run", "claims"), range(31)))
-    assert keys.count("run:claims") == 15
-    assert keys.count("run:claims:1") == 15
-    assert keys.count("run:claims:2") == 1
-    clock[0] = 60.0
-    assert _azure_cache_key("run", "claims") == "run:claims:2"
-    clock[0] = 119.0
-    assert _azure_cache_key("run", "claims") == "run:claims"
-    assert _azure_cache_key("other", "claims") == "other:claims"
-    assert _azure_cache_key("run", "ranking") == "run:ranking"
-
-
-@pytest.mark.parametrize("model", [LUNA])
-def test_azure_responses_carries_run_and_call_type_key(model: str) -> None:
-    request = {
-        "model": model,
-        "max_tokens": 1000,
-        "messages": [{"role": "user", "content": "hello"}],
-    }
-    _key_calls.clear()
-    with run_log_context("run-one"), scoped_call_policy("claims"):
-        apply_dispatch_cache_key(request, model)
-        body = response_request(request, {model: "deployment"})
-    assert body["prompt_cache_key"] == "run-one:claims"
-    assert "prompt_cache_options" not in body
-
-
 @pytest.mark.parametrize("tokens,rate", [(100000, 0.125), (100001, 0.625)])
 def test_haiku_write_only_prefix_uses_its_published_long_context_rate(
     tokens: int, rate: float
 ) -> None:
     assert estimate_cost_usd(HAIKU, tokens, 0, 0, tokens) == pytest.approx(tokens * rate / 1e6)
-
-
-def test_azure_write_count_reaches_general_usage_and_additive_cost() -> None:
-    response = SimpleNamespace(
-        usage=SimpleNamespace(
-            prompt_tokens=2000,
-            completion_tokens=50,
-            prompt_tokens_details=SimpleNamespace(cached_tokens=800, cache_write_tokens=1100),
-        )
-    )
-    assert extract_token_usage(response).cache_write_tokens == 1100
-    assert estimate_cost_usd(LUNA, 2000, 50, 800, 1100) == pytest.approx(
-        (1200 * 0.1 + 800 * 0.01 + 1100 * 0.125 + 50 * 0.5) / 1e6
-    )
 
 
 def test_too_many_breakpoints_refuse_before_dispatch() -> None:
@@ -459,18 +402,6 @@ async def test_real_sdk_keeps_signed_adaptive_thinking_across_tool_turns(
         assert request["cache_control"] == {"type": "ephemeral", "ttl": "5m"}
     thinking = sent[1]["messages"][1]["content"][0]
     assert thinking == {"type": "thinking", "thinking": "private reasoning", "signature": "signed"}
-
-
-def test_cache_key_state_has_a_fixed_memory_bound(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("co_scientist.platform.llm.request.cache._KEYS_LIMIT", 2)
-    _key_calls.clear()
-    for run in ("first", "second", "third"):
-        _azure_cache_key(run, "claims")
-    assert list(_key_calls) == ["second:claims", "third:claims"]
-    for _ in range(4000):
-        _azure_cache_key("third", "claims")
-    assert len(_key_calls["third:claims"]) == 256
-    assert all(len(calls) <= 15 for calls in _key_calls["third:claims"].values())
 
 
 async def test_real_qa_sdk_stream_replays_signed_thinking_without_extra_calls(

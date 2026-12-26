@@ -116,10 +116,11 @@ def cohort(tmp_path: Path, *, change: str = "", provider: str = "free") -> dict[
     return arms
 
 
-@pytest.mark.parametrize("provider", ["anthropic", "azure"])
 def test_paid_cohort_is_explicit_and_replays_both_judge_orders_without_network(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    provider = "anthropic"
+
     def deny(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("network access in paid artifact replay")
 
@@ -162,7 +163,7 @@ def test_free_cohort_cannot_be_relabeled_as_paid(tmp_path: Path) -> None:
 def test_paid_cohort_rejects_incompatible_provider_before_judging(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="paid provider controls"):
         paired_artifacts.prepare(
-            cohort(tmp_path, provider="azure"), tmp_path / "paid", provider="anthropic"
+            cohort(tmp_path, provider="openrouter"), tmp_path / "paid", provider="anthropic"
         )
 
 

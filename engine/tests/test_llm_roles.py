@@ -16,7 +16,6 @@ from co_scientist.platform.llm import (
 )
 from co_scientist.platform.llm.profile import model_profile
 from co_scientist.platform.llm.roles import CallRole, current_call_policy, scoped_call_policy
-from tests._azure_ledger import record_azure_allowance
 from tests._llm_fake import (
     SEARCH_TOOL,
     echo_executor,
@@ -25,8 +24,6 @@ from tests._llm_fake import (
     make_message,
     make_tool_call,
 )
-
-LUNA = "azure/gpt-6-luna-2026-09-22"
 
 
 @pytest.mark.parametrize(
@@ -232,7 +229,6 @@ _MINIMAL = {"enabled": True, "max_tokens": MINIMAL_REASONING_MAX_TOKENS}
         (FREE, (_MINIMAL, None, None, None, None)),
         (PAID, (_MINIMAL, None, None, None, None)),
         (NATIVE, (None, {"type": "disabled"}, None, None, None)),
-        (LUNA, (None, None, "none", None, None)),
         (HAIKU, (None, None, None, {"type": "disabled"}, {"effort": "low"})),
     ],
 )
@@ -249,7 +245,6 @@ def test_no_reasoning_roles_do_not_reason_on_any_provider(
         (FREE, ({"enabled": True, "effort": "low"}, None, None, None, None)),
         (PAID, ({"enabled": True, "effort": "low"}, None, None, None, None)),
         (NATIVE, (None, {"type": "enabled"}, "high", None, None)),
-        (LUNA, (None, None, "low", None, None)),
         (HAIKU, (None, None, None, {"type": "adaptive"}, {"effort": "low"})),
     ],
 )
@@ -259,7 +254,7 @@ def test_reasoning_roles_reason_on_every_provider(
     assert _reasoning(_wire(role, model)) == expected
 
 
-@pytest.mark.parametrize("model", [FREE, PAID, NATIVE, LUNA, HAIKU])
+@pytest.mark.parametrize("model", [FREE, PAID, NATIVE, HAIKU])
 def test_a_caller_turning_thinking_off_matches_a_no_reasoning_role(model: str) -> None:
     assert _reasoning(_wire("generation", model, enable_thinking=False)) == _reasoning(
         _wire("goal_text", model)
@@ -280,16 +275,6 @@ def test_gateway_route_that_can_disable_reasoning_turns_it_off_for_titles(
     assert _wire("goal_text", PAID)["extra_body"]["reasoning"] == {"enabled": False}
 
 
-@pytest.fixture(autouse=True)
-def funded_fake_azure(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LLM_ENABLED", "true")
-    monkeypatch.setenv("LLM_AZURE_ENABLED", "true")
-    monkeypatch.setenv("LLM_TOTAL_BUDGET_EUR", "1")
-    monkeypatch.setenv("LLM_AZURE_EXPIRES_AT", "2099-01-04T00:00:00+00:00")
-    monkeypatch.setenv("LLM_USD_TO_EUR", "0.88")
-    record_azure_allowance()
-
-
 async def test_options_role_and_effort_survive_json_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     captured = []
 
@@ -301,7 +286,7 @@ async def test_options_role_and_effort_survive_json_retry(monkeypatch: pytest.Mo
     result = await call_llm_json(
         "Answer",
         CompletionSpec(
-            model_name=LUNA,
+            model_name=PAID,
             role="worker",
             json_schema={
                 "type": "object",
@@ -317,7 +302,7 @@ async def test_options_role_and_effort_survive_json_retry(monkeypatch: pytest.Mo
     assert all(
         policy.role == "overview_review" and policy.tier == "supervisor" for policy, _ in captured
     )
-    assert all(args["reasoning_effort"] == "low" for _, args in captured)
+    assert all(policy.effort == "low" for policy, _ in captured)
     assert current_call_policy().role == "worker"
 
 
@@ -337,14 +322,13 @@ async def test_tool_turn_and_closing_harvest_keep_role_and_effort(
     install_fake_backend(monkeypatch, respond)
     answer, _ = await call_llm_with_tools(
         "Answer",
-        CompletionSpec(model_name=LUNA, role="drafting"),
+        CompletionSpec(model_name=PAID, role="drafting"),
         ToolLoop(SEARCH_TOOL, echo_executor, max_iterations=1),
         LLMCallOptions(effort="low", enable_thinking=False),
     )
     assert answer == "Observed result"
     assert len(captured) == 2
     assert all(policy.role == "drafting" and not policy.enable_thinking for policy, _ in captured)
-    assert all(args["reasoning_effort"] == "none" for _, args in captured)
     assert "tools" in captured[0][1] and "tools" not in captured[1][1]
 
 
@@ -358,7 +342,7 @@ def test_role_effort_env_is_read_per_physical_request(monkeypatch: pytest.Monkey
             current_call_policy()
     monkeypatch.setenv("LLM_WORKER_EFFORT", "none")
     with scoped_call_policy("claims"):
-        assert current_call_policy().effort == current_call_policy().azure_effort == "none"
+        assert current_call_policy().effort == "none"
 
 
 def test_reasoning_token_cap_must_be_positive() -> None:
@@ -367,75 +351,3 @@ def test_reasoning_token_cap_must_be_positive() -> None:
         scoped_call_policy("worker", reasoning_max_tokens=0),
     ):
         pass
-
-
-@pytest.mark.parametrize(
-    ("role", "effort", "azure_effort"),
-    [
-        ("generation", "medium", "low"),
-        ("review", "medium", "low"),
-        ("ranking", "low", "low"),
-        ("safety", "low", "low"),
-        ("claims", "none", "none"),
-        ("literature_queries", "none", "none"),
-        ("relevance", "low", "low"),
-        ("proximity", "low", "low"),
-        ("research_extract", "low", "low"),
-        ("goal_text", "none", "none"),
-        ("supervisor", "medium", "medium"),
-        ("overview", "medium", "medium"),
-        ("meta_review", "medium", "low"),
-        ("overview_review", "low", "low"),
-        ("overview_outline", "low", "low"),
-        ("overview_directions", "low", "low"),
-    ],
-)
-async def test_azure_runs_luna_at_low_or_none_and_planning_and_report_at_medium(
-    monkeypatch: pytest.MonkeyPatch, role: CallRole, effort: str, azure_effort: str
-) -> None:
-    captured: list[dict[str, Any]] = []
-
-    async def respond(**kwargs: Any) -> Any:
-        captured.append(kwargs)
-        return make_completion(make_message('{"ok":1}'))
-
-    install_fake_backend(monkeypatch, respond)
-    with scoped_call_policy(role):
-        assert current_call_policy().effort == effort
-    assert await call_llm_json(
-        "Answer", CompletionSpec(model_name=LUNA, role=role), max_attempts=1
-    ) == {"ok": 1}
-    assert captured[0]["reasoning_effort"] == azure_effort
-
-
-def test_azure_prices_include_cache_write_and_long_context_without_guessing_deployment() -> None:
-    luna = model_profile(LUNA)
-    assert luna.version == "2026-09-22"
-    assert luna.price is not None and luna.price.long_context is not None
-    assert luna.price.cache_write_usd_per_million == 0.125
-    assert luna.price.long_context.cache_write_usd_per_million == 0.25
-    assert model_profile("azure/gpt-5-nano-2025-08-07").price is None
-    assert model_profile("azure/unmapped-deployment").price is None
-
-
-def test_luna_charges_short_rates_up_to_its_published_boundary() -> None:
-    from co_scientist.platform.llm.admission.spend import _model_rates, price_cost
-
-    rates = {**_model_rates(LUNA), "fx": "1"}
-    assert price_cost(rates, 272_000, 0, cached=0, written=0) == 27_200
-    assert price_cost(rates, 272_001, 0, cached=0, written=0) == 54_401
-    legacy = {name: value for name, value in rates.items() if not name.startswith("short_")}
-    assert price_cost(legacy, 272_000, 0, cached=0, written=0) == 54_400
-
-
-def test_express_estimate_uses_luna_short_rates_for_bounded_inputs() -> None:
-    from decimal import Decimal
-
-    from co_scientist.platform.llm.admission.spend import SpendConfig
-    from co_scientist.platform.llm.routing import express_estimate
-
-    azure = SpendConfig(10_000_000, Decimal("1"), float("inf"))
-    config = {"max_llm_calls": 1200}
-    assert express_estimate("g", config, azure) == 57 * 101_025 * 6 // 10 + 360_000
-    long_goal = "g" * 200_000
-    assert express_estimate(long_goal, config, azure) == -(-57 * 301_024 * 12 // 10) + 540_000

@@ -7,7 +7,7 @@ the urllib opener Biopython's Entrez uses in the MCP server. Every attempt
 those see is counted by category, including retries and failures, so the
 total is what a live run would send on its first-success path.
 
-    python -m evaluations.attempt_envelope            # both arms, table
+    python -m evaluations.attempt_envelope            # every arm, table
     python -m evaluations.attempt_envelope --arm anthropic --result out.json
 
 `--engine-dir` measures another checkout's engine (for a before/after pair);
@@ -46,21 +46,10 @@ JUDGING_ATTEMPTS = 20
 OPERATIONAL_LIMIT = 270
 
 _FAKE_KEY = "offline-envelope-not-a-key"
-_AZURE_ENDPOINT = "https://offline-envelope.openai.azure.com"
 _ARM_ENV = {
     "anthropic": {
         "ANTHROPIC_API_KEY": _FAKE_KEY,
         "ANTHROPIC_MONTHLY_CREDIT_USD": "1000",
-    },
-    "azure": {
-        "AZURE_OPENAI_API_KEY": _FAKE_KEY,
-        "AZURE_OPENAI_ENDPOINT": _AZURE_ENDPOINT,
-        "AZURE_OPENAI_DEPLOYMENT": "offline-luna",
-        "LLM_AZURE_ENABLED": "true",
-        "LLM_TOTAL_BUDGET_EUR": "1000",
-        "LLM_AZURE_EXPIRES_AT": "2099-01-04T00:00:00+00:00",
-        "LLM_AZURE_CUTOFF_HOURS": "48",
-        "LLM_USD_TO_EUR": "0.88",
     },
 }
 _MCP_ENV = {
@@ -263,51 +252,14 @@ def _anthropic(request: Any, body: dict[str, Any]) -> Any:
     )
 
 
-def _azure(request: Any, body: dict[str, Any]) -> Any:
-    import httpx
-
-    if body.get("stream"):
-        raise RuntimeError("streamed Azure requests are not served offline")
-    logical = _LOGICAL.get()
-    if logical is None:
-        raise RuntimeError("an Azure request bypassed the LLM gateway")
-    text = _answer_text(logical)
-    return httpx.Response(
-        200,
-        json={
-            "id": "resp_offline",
-            "object": "response",
-            "created_at": 1,
-            "status": "completed",
-            "model": body.get("model"),
-            "output": [
-                {
-                    "type": "message",
-                    "id": "msg_offline",
-                    "status": "completed",
-                    "role": "assistant",
-                    "content": [{"type": "output_text", "text": text, "annotations": []}],
-                }
-            ],
-            "usage": {
-                "input_tokens": len(request.content) // 4,
-                "output_tokens": max(1, len(text) // 4),
-                "total_tokens": len(request.content) // 4 + max(1, len(text) // 4),
-                "input_tokens_details": {"cached_tokens": 0},
-                "output_tokens_details": {"reasoning_tokens": 0},
-            },
-        },
-    )
-
-
 def _engine_response(request: Any, kind: str) -> Any:
     from evaluations import _attempt_wire as wire
 
     if kind in wire.LLM_CATEGORIES:
         body = json.loads(request.content or b"{}")
-        if request.url.host == "api.anthropic.com":
-            return _anthropic(request, body)
-        return _azure(request, body)
+        if request.url.host != "api.anthropic.com":
+            raise RuntimeError(f"no offline model host for {request.url.host}")
+        return _anthropic(request, body)
     return wire.source_response(request, kind)
 
 
@@ -363,22 +315,6 @@ def _drive(arm: str, engine_dir: Path, workdir: Path, mcp_counts: Path) -> dict[
 
     counter = wire.AttemptCounter()
     _install_engine_transports(counter)
-    if arm == "azure":
-        from datetime import datetime
-        from decimal import Decimal
-
-        from co_scientist.platform.llm.admission.spend import establish_allowance
-
-        establish_allowance(
-            os.environ["COSCIENTIST_DB_PATH"],
-            grant_eur=Decimal(1001),
-            prior_usage_eur=Decimal(0),
-            buffer_eur=Decimal(1),
-            expires_at=datetime.fromisoformat(os.environ["LLM_AZURE_EXPIRES_AT"]),
-            cutoff_hours=Decimal(48),
-            usd_to_eur=Decimal("0.88"),
-        )
-
     from co_scientist.domains.report import repository as reports
     from co_scientist.main import app
     from co_scientist.platform.db import runs
@@ -453,13 +389,13 @@ def _table(arms: dict[str, dict[str, Any]], sequence: dict[str, Any]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--arm", choices=("anthropic", "azure", "both"), default="both")
+    parser.add_argument("--arm", choices=(*_ARM_ENV, "all"), default="all")
     parser.add_argument("--engine-dir", type=Path, default=_ROOT / "engine")
     parser.add_argument("--mcp-python", default=str(_ROOT / ".venv-mcp" / "bin" / "python"))
     parser.add_argument("--result", type=Path, help="write one arm's result here as JSON")
     args = parser.parse_args()
     engine_dir = args.engine_dir.resolve()
-    if args.arm != "both":
+    if args.arm != "all":
         with tempfile.TemporaryDirectory(prefix="attempt-envelope-") as workdir:
             result = _run_arm(args.arm, engine_dir, args.mcp_python, Path(workdir))
         if args.result is not None:
@@ -470,7 +406,7 @@ def main() -> None:
         return
     arms: dict[str, dict[str, Any]] = {}
     results = Path(tempfile.mkdtemp(prefix="attempt-envelope-results-"))
-    for arm in ("anthropic", "azure"):
+    for arm in _ARM_ENV:
         # One process per arm: each configures its environment before import.
         output = subprocess.run(
             [

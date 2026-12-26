@@ -14,6 +14,7 @@ from opentelemetry.trace import Span
 
 from co_scientist.core import inflight
 from co_scientist.core.exceptions import (
+    UNAVAILABLE,
     LLMTimeoutError,
     ProviderAdmissionError,
     ProviderCreditExhaustedError,
@@ -30,11 +31,7 @@ from co_scientist.platform.llm.admission.service import (
     reserve_physical,
     settle_physical,
 )
-from co_scientist.platform.llm.admission.spend import (
-    azure_dispatch_permit,
-    paid_dispatch_config,
-    require_enabled,
-)
+from co_scientist.platform.llm.admission.switch import require_enabled
 from co_scientist.platform.llm.profile import model_profile
 from co_scientist.platform.llm.request.anthropic import (
     API_BASE,
@@ -43,11 +40,9 @@ from co_scientist.platform.llm.request.anthropic import (
     is_usage_limit,
     require_prompt_fits,
 )
-from co_scientist.platform.llm.request.azure import LUNA, request_input_bound
 from co_scientist.platform.llm.request.backend import active_backend, is_azure_model
 from co_scientist.platform.llm.request.cache import (
     HAIKU,
-    apply_dispatch_cache_key,
     apply_prompt_cache,
 )
 from co_scientist.platform.llm.request.response import is_model_refusal
@@ -281,15 +276,8 @@ async def complete_request(
 
 
 async def _input_tokens_bound(
-    completion_args: dict[str, Any], model_name: str, *, byok: bool, azure: bool
+    completion_args: dict[str, Any], model_name: str, *, byok: bool
 ) -> int | None:
-    from co_scientist.core.config import settings
-
-    if azure:
-        if "max_completion_tokens" not in completion_args:
-            completion_args.setdefault("max_tokens", settings.app_llm_max_output_tokens)
-        # Validates the request shape and bounds what the provider will bill.
-        return request_input_bound(completion_args)
     if byok or model_name != HAIKU:
         return None
     try:
@@ -322,20 +310,15 @@ async def _complete_physical(
     call = await inflight.begin_provider_call()
     try:
         require_enabled()
-        native_model = str(completion_args.get("model", "")).replace("azure/responses/", "azure/")
-        azure = is_azure_model(native_model) or is_azure_model(model_name)
-        if azure and (byok or native_model != LUNA):
-            # The native deployment client owns its key; a caller key cannot
-            # establish caller funding, and other Azure routes have no permit.
-            raise ProviderAdmissionError("No model is available right now")
+        if is_azure_model(str(completion_args.get("model", ""))) or is_azure_model(model_name):
+            # Azure is not a provider here, for operator or caller keys.
+            raise ProviderAdmissionError(UNAVAILABLE)
         apply_provider_constraints(completion_args, model_name)
         apply_prompt_cache(completion_args, model_name)
         zero_cost = await enforce_free_request(completion_args, byok=byok)
         if zero_cost:
             model_name = str(completion_args["model"])
-        input_tokens_bound = await _input_tokens_bound(
-            completion_args, model_name, byok=byok, azure=azure
-        )
+        input_tokens_bound = await _input_tokens_bound(completion_args, model_name, byok=byok)
         record_provider_request()
         receipt = None
         if not byok:
@@ -347,11 +330,8 @@ async def _complete_physical(
         if before_dispatch is not None:
             before_dispatch()
         require_enabled()
-        if receipt is not None and receipt.paid:
-            paid_dispatch_config(receipt.db_path)
         if receipt is not None and receipt.credit:
             require_credit_available(receipt.db_path, dispatch=True)
-        apply_dispatch_cache_key(completion_args, model_name)
         span = start_request_span(model_name, completion_args)
         start = time.monotonic()
     except BaseException:
@@ -359,10 +339,9 @@ async def _complete_physical(
         call.answered()
         raise
     try:
-        with azure_dispatch_permit(receipt):
-            response = await _await_provider(
-                completion_args, model_name, timeout_seconds, timeout_grace_seconds
-            )
+        response = await _await_provider(
+            completion_args, model_name, timeout_seconds, timeout_grace_seconds
+        )
     except (LLMTimeoutError, LiteLLMTimeout) as exc:
         error = LLMTimeoutError(
             f"LLM call to {model_name} timed out without a response; "

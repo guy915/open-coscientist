@@ -20,7 +20,7 @@ def test_restore_drill_drops_credentials_and_does_not_load_repository_dotenv(
 ) -> None:
     for name in (
         "OPENROUTER_API_KEY",
-        "AZURE_API_KEY",
+        "ANTHROPIC_API_KEY",
         "SENTRY_DSN",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "SMTP_HOST",

@@ -58,7 +58,7 @@ from co_scientist.platform.llm.execution_policy import (
     deployment_routes_are_free,
 )
 from co_scientist.platform.llm.process_mode import offline_mode, production_routing_enabled
-from co_scientist.platform.llm.routing import RoutingAdmission, available_slots, express_estimate
+from co_scientist.platform.llm.routing import RoutingAdmission, available_slots
 
 
 async def _resolve_byok(request: Request) -> byok_scope.ByokCredential | None:
@@ -291,7 +291,6 @@ class _ResolvedSetup:
     settings: _ResolvedRunSettings
     free_usage: bool = False
     routing: RoutingAdmission | None = None
-    estimate: int = 0
 
 
 def _admit_request(
@@ -347,24 +346,16 @@ async def _resolve_setup(
         if deployment_routes_are_free():
             settings = settings._replace(config={**settings.config, ZERO_COST_CONFIG_KEY: True})
     routing = None
-    estimate = 0
     if free and production_routing_enabled():
         try:
             routing = available_slots(db.default_db_path() or "./coscientist.db")
-            estimate = (
-                express_estimate(resolved_request.research_goal, settings.config, routing.azure)
-                if routing.azure
-                else 0
-            )
         except ProviderAdmissionError as error:
             raise HTTPException(503, str(error)) from error
         # Recovery can replay only the run's original all-free contract.
-        # Any admitted credit/paid slot makes unknown outcomes non-replayable.
+        # Any admitted credit slot makes unknown outcomes non-replayable.
         all_free = routing.slots == ("openrouter",)
         settings = settings._replace(config={**settings.config, ZERO_COST_CONFIG_KEY: all_free})
-    return _ResolvedSetup(
-        resolved_request, interview, byok, staged, settings, free, routing, estimate
-    )
+    return _ResolvedSetup(resolved_request, interview, byok, staged, settings, free, routing)
 
 
 def _persist_setup_transaction(
@@ -399,13 +390,7 @@ def _persist_setup_transaction(
             free=cost,
         )
         if setup.routing is not None:
-            admit_route(
-                conn,
-                run.id,
-                slots=setup.routing.slots,
-                estimate=setup.estimate,
-                total=setup.routing.azure.total if setup.routing.azure else None,
-            )
+            admit_route(conn, run.id, slots=setup.routing.slots)
         return run
 
     try:

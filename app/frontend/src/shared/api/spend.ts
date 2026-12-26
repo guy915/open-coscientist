@@ -1,18 +1,6 @@
 import {fetchJson} from './runs';
 
 export interface SpendSnapshot {
-  azure: {
-    available: boolean;
-    today_eur: number;
-    week_eur: number;
-    total_spent_eur: number;
-    reserved_eur: number;
-    run_forecasts_eur: number;
-    total_budget_eur: number | null;
-    remaining_eur: number | null;
-    burn_eur_per_day: number;
-    days_at_current_rate: number | null;
-  };
   anthropic: {
     available: boolean;
     cycle_spent_usd: number;
@@ -23,7 +11,7 @@ export interface SpendSnapshot {
     reset_at: number | null;
   };
   cache_by_role: {
-    currency: 'EUR' | 'USD';
+    currency: 'USD';
     role: string;
     calls: number;
     prompt_tokens: number;

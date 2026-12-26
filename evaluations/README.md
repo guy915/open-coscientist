@@ -248,7 +248,7 @@ databases with network connections forbidden and checks that inputs are unchange
 Collect one main baseline per fixed goal on Express, after setting the shared daily
 physical-request budget. Use a clean checkout, an explicit zero-priced
 OpenRouter `MODEL_NAME` and `OPENROUTER_API_KEY`, with retrieval configured
-identically for both refs. No Azure or paid fallback is admitted.
+identically for both refs. No paid fallback is admitted.
 
 ```bash
 .venv/bin/python -m evaluations.benchmark_transport collect --goal-id cell-biology \
@@ -351,9 +351,7 @@ The `operation=preflight` workflow checks native configuration with sockets
 denied and makes no provider request; it is not authentication or science.
 
 An explicitly authorized paid cohort can use `model=anthropic/MODEL_ID` on the
-same workflow. Azure is refused: its credit is admitted only by the production
-API's recorded allowance ([Azure setup](../docs/azure-setup.md)), and a runner's
-empty ledger would bypass it. The default remains the free
+same workflow. Other paid providers are refused. The default remains the free
 OpenRouter route. Select one provider/model for all six research runs; switching
 providers after an incomplete run does not make an incompatible pair valid.
 The comparison requires the same provider policy, endpoint digest and configured
@@ -364,7 +362,7 @@ Claude requires `ANTHROPIC_API_KEY`. Set it in the execution environment or an
 existing repository secret, never in workflow inputs or committed files. The paid
 path uses the credential owner's explicit key scope. Missing configuration refuses
 execution before provider calls. Other provider credentials and dotenv loading
-are disabled. Azure key names stay in the artifact credential guard.
+are disabled. Retired Azure key names stay in the artifact credential guard.
 
 ```bash
 gh workflow run benchmark.yml --ref main -f operation=collect -f tier=express \
@@ -388,15 +386,15 @@ versions; all attempts consume the declared ceiling. Report unknown billing and
 missing token totals explicitly. Do not overwrite or rerun outcomes for score.
 
 Use the same `model` input for the six-run comparison dispatch above. For
-recorded replay, add `--provider anthropic` or `--provider azure` to
+recorded replay, add `--provider anthropic` to
 `evaluations.paired_artifacts`; without this explicit option, paid archives are
 rejected by the original free path. Recorded judging remains hermetic.
 
 ## Attempt envelope
 
 `make attempt-envelope` (after `make setup` and `make test-mcp`) runs one
-default Express workflow per arm, Anthropic (Haiku with `count_tokens`) and Azure
-(Luna), through the real API, durable worker, LLM gateway, MCP client
+default Express workflow on the Anthropic arm (Haiku with `count_tokens`),
+through the real API, durable worker, LLM gateway, MCP client
 and MCP server subprocess. Only the bottom of each transport is fake: the
 httpx transports and LiteLLM's aiohttp transport in both processes, and the
 urllib opener Biopython's Entrez sends through. Every attempt they see counts,

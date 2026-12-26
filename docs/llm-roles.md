@@ -15,7 +15,6 @@ maps a reasoning call's effort to what each provider is sent:
 | Free OpenRouter route | max (bills per request); chat and interview keep the table effort | reasoning off, or capped at its minimum where the model cannot turn it off |
 | Paid OpenRouter route | table effort (bills per token) | as above |
 | DeepSeek API | high, its lowest tier | thinking disabled |
-| Azure Luna (operator credit) | low; supervisor and overview medium | none |
 | Direct Haiku (operator credit) | adaptive thinking at effort low | thinking disabled |
 
 Haiku 5.5 accepts only adaptive or disabled thinking; effort sets how deep the
@@ -34,17 +33,11 @@ Set `LLM_EFFORT_<ROLE>` to override a named role, for example
 `LLM_EFFORT_RANKING=low`. Otherwise an explicit call effort applies, followed by
 `LLM_WORKER_EFFORT` or `LLM_SUPERVISOR_EFFORT`, then the table default. Environment
 values are read per request. An override turns a role's reasoning on or off for
-every provider and sets its effort on Luna and paid routes. Only none, low and
-medium are accepted. A retry that disables thinking uses none on Azure.
+every provider and sets its effort on paid routes. Only none, low and medium are
+accepted.
 
-Exact USD prices and model versions live in `platform/llm/profile/`. Azure
-deployment names do not define prices. Luna includes cache-write and
-long-context rates. Its published boundary is 272,000 input tokens: a request
-above it pays the long rates for every token. The ledger prices a call at the
-short rates when its input bound or reported prompt is at or below the boundary.
+Exact USD prices and model versions live in `platform/llm/profile/`.
 
-Production operator routing selects the native Responses client for Azure.
-`LLM_AZURE_ENABLED`, a positive hard total and an unexpired cutoff are required.
 The subscriber API slot always uses low effort. Its output ceilings include
 hidden thinking.
 

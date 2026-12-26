@@ -163,8 +163,6 @@ def wire_effort(model_name: str) -> str:
     if model_name == HAIKU:
         return "low"
     profile = model_profile(model_name)
-    if profile.supported_efforts is not None:
-        return policy.azure_effort
     if profile.thinking is Thinking.NATIVE:
         return _REASONING_EFFORT
     if profile.pinned_effort:
@@ -244,15 +242,6 @@ def _apply_thinking_args(
     for every provider and no caller can send an answer-sized budget.
     """
     enable_thinking = enable_thinking and current_call_policy().enable_thinking
-    profile = model_profile(model_name)
-    if profile.supported_efforts is not None:
-        effort = wire_effort(model_name) if enable_thinking else "none"
-        completion_args["reasoning_effort"] = effort
-        if effort != "none":
-            completion_args["max_tokens"] = max(
-                completion_args["max_tokens"], THINKING_FLOOR_MAX_TOKENS
-            )
-        return
     thinking = deepseek_thinking_extra_body(model_name, enabled=enable_thinking)
     if thinking:
         completion_args["extra_body"] = thinking

@@ -67,12 +67,11 @@ or task recovery on the binding path.
 reason, public message, expected return instant, pause state, and whether
 free and BYOK runs are allowed;
 it exposes no researcher IDs, keys or balances. Pause reads are immediate.
-The numeric credit aggregate is cached for at most three seconds to avoid a
-lifetime-ledger scan per visitor. Free daily capacity returns the next UTC
-midnight; current concurrency and exhausted/expired Azure credit have no
-invented reset time. The ledger remains authoritative at physical dispatch;
+Free daily capacity returns the next UTC midnight; current concurrency and
+exhausted operator credit have no invented reset time. The ledger remains authoritative at physical dispatch;
 this notice never reserves, refunds or authorizes a provider call. Remaining
-free routes or the visitor's own key may still work after Azure is unavailable.
+free routes or the visitor's own key may still work after operator credit is
+unavailable.
 
 The authenticated operator endpoint has its own two-request buffer and a
 4096-byte body limit. It does not consume anonymous visitor write allowances,

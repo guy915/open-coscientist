@@ -96,7 +96,7 @@ def transaction(
     """
     with connect(path) as conn:
         if durable:
-            # Paid dispatch must not outrun an unsynced money reservation.
+            # Paid dispatch must not outrun an unsynced credit reservation.
             conn.execute("PRAGMA synchronous=FULL")
         # Acquire the writer at BEGIN to avoid a mid-transaction reader-to-
         # writer upgrade deadlock.

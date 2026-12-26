@@ -144,10 +144,9 @@ the appropriate dotenv loader; they are not frontend build variables.
 
 | Controls | Meaning and source |
 | --- | --- |
-| `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Provider credentials; Gemini accepts either name. Azure requires `AZURE_OPENAI_API_KEY`. |
-| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_API_KEY` | Azure resource HTTPS origin, Luna deployment and credential. The transport always uses `/openai/v1/`; see [Azure setup](azure-setup.md). |
-| `LLM_ENABLED`, `LLM_AZURE_ENABLED`, `LLM_TOTAL_BUDGET_EUR`, `LLM_USD_TO_EUR`, `LLM_AZURE_EXPIRES_AT`, `LLM_AZURE_CUTOFF_HOURS` | Global model admission (enabled by default) and Azure admission (disabled by default). Azure needs a positive budget, exchange rate and UTC expiry; cutoff defaults to 48 hours. See [spending cutoff](azure-setup.md#spending-cutoff). |
-| `LLM_OPENROUTER_CALLS_PER_DAY`, `ANTHROPIC_MONTHLY_CREDIT_USD`, `ANTHROPIC_BILLING_RESET_DAY` | Operator-funded route allowances; defaults 1000 calls, USD 100 and day 7. See [Anthropic credit](anthropic-credit.md) and [Azure setup](azure-setup.md). |
+| `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Provider credentials; Gemini accepts either name. |
+| `LLM_ENABLED` | Global model admission; enabled by default. Any value other than `1` or `true` stops all model dispatch. |
+| `LLM_OPENROUTER_CALLS_PER_DAY`, `ANTHROPIC_MONTHLY_CREDIT_USD`, `ANTHROPIC_BILLING_RESET_DAY` | Operator-funded route allowances; defaults 1000 calls, USD 100 and day 7. See [Anthropic credit](anthropic-credit.md). |
 | `LLM_EFFORT_<ROLE>`, `LLM_WORKER_EFFORT`, `LLM_SUPERVISOR_EFFORT` | Role effort override wins over tier effort. Accepted efforts and role defaults are in [LLM roles](llm-roles.md). |
 | `COSCIENTIST_REQUIRE_FREE_MODELS` | Defaults off; restricts admissible models to the free catalog when enabled. |
 | `COSCIENTIST_LLM_TIMEOUT_SECONDS`, `COSCIENTIST_MCP_TOOL_TIMEOUT_SECONDS` | Bound provider calls and MCP tools; defaults and thinking-floor rules are in [Operations](OPERATIONS.md). |
@@ -163,9 +162,9 @@ the appropriate dotenv loader; they are not frontend build variables.
 | `LITESTREAM_R2_BUCKET`, `LITESTREAM_R2_ENDPOINT`, `LITESTREAM_R2_ACCESS_KEY_ID`, `LITESTREAM_R2_SECRET_ACCESS_KEY` | Backup replica configuration; all four are required. See [Deployment](DEPLOYMENT.md) and [Restore drill](RESTORE-DRILL.md). `COSCIENTIST_LITESTREAM_ACTIVE=1` is set by the backup supervisor, not an independent backup switch. |
 
 Completion email has no sender or SMTP settings. Legacy durable notification
-tasks settle as disabled. `AZURE_API_KEY` and `AZURE_OPENAI_API_VERSION` no
-longer configure Azure. `LLM_AZURE_UNTIL` is retired and ignored; use the
-exact expiry instead. `COSCIENTIST_FORCE_OFFLINE` is ignored by the engine/API
+tasks settle as disabled. Azure was removed: every `AZURE_*` and `LLM_AZURE_*`
+variable, `LLM_TOTAL_BUDGET_EUR` and `LLM_USD_TO_EUR` are ignored, and Azure
+models are refused. `COSCIENTIST_FORCE_OFFLINE` is ignored by the engine/API
 and survives only as a live-evaluation refusal guard.
 
 ## MCP service

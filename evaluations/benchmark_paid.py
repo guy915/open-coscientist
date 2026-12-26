@@ -36,10 +36,6 @@ POLICY_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 def configure(provider: str, model: str) -> tuple[str, str]:
     if "co_scientist.core.config" in sys.modules:
         raise ValueError("paid benchmark requires a fresh process")
-    if provider == "azure":
-        # Its local ledger would be empty; Azure credit is admitted only by
-        # the production API's recorded allowance.
-        raise ValueError("paid benchmark refuses Azure; its credit is spent only by the API")
     if provider != "anthropic" or not re.fullmatch(rf"{provider}/[A-Za-z0-9_.-]+", model):
         raise ValueError("paid benchmark requires an explicit matching provider model")
     if os.getenv("COSCIENTIST_TEST_DOUBLE") or os.getenv("COSCIENTIST_FORCE_OFFLINE") == "1":

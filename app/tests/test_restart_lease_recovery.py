@@ -6,7 +6,6 @@ import co_scientist.main as main_module
 import pytest
 from co_scientist.orchestration import task_worker
 from co_scientist.orchestration.repository import tasks
-from co_scientist.platform import db as store_db
 from co_scientist.platform.db import runs
 from co_scientist.platform.db.models import (
     UNKNOWN_PROVIDER_OUTCOME_ERROR,
@@ -23,7 +22,6 @@ from tests._store_helpers import enqueue_task, seed_checkpoint, seed_run
 _EARLIER_OWNER = "embedded-resume:7.7.earlier:0"
 _CURRENT_TAG = "8.current"
 _CURRENT_OWNER = f"embedded-api:8.{_CURRENT_TAG}:0"
-_RESERVED_MICROEUR = 4_000
 
 
 def _leased_checkpointed_task(
@@ -46,24 +44,6 @@ def _leased_checkpointed_task(
     leased = tasks.claim_task(owner, run_id=run.id, lease_seconds=300, db_path=db_path)
     assert leased is not None and leased.attempt == 1
     return leased
-
-
-def _unsettled_paid_call(db_path: str) -> None:
-    with store_db.connect(db_path) as conn:
-        conn.execute(
-            "INSERT INTO llm_spend (id,created_at,model,role,reserved_microeur,"
-            "charged_microeur,input_bound,output_bound,rates) "
-            "VALUES ('in-flight',?,'azure/model','generation',?,?,1000,1000,'{}')",
-            (store_db.current_time(), _RESERVED_MICROEUR, _RESERVED_MICROEUR),
-        )
-
-
-def _paid_call(db_path: str) -> tuple[int, int]:
-    with store_db.connect(db_path) as conn:
-        row = conn.execute(
-            "SELECT charged_microeur, settled FROM llm_spend WHERE id='in-flight'"
-        ).fetchone()
-    return int(row["charged_microeur"]), int(row["settled"])
 
 
 def _claim(task: ScientificTask, db_path: str) -> ScientificTask:
@@ -92,7 +72,6 @@ def test_a_new_process_reclaims_leases_a_killed_process_left_within_seconds(
     # and each still has nearly its full 300-second lease left.
     free = _leased_checkpointed_task("free", _EARLIER_OWNER, isolated_db, zero_cost=True)
     paid = _leased_checkpointed_task("paid", _EARLIER_OWNER, isolated_db, zero_cost=False)
-    _unsettled_paid_call(isolated_db)
     monkeypatch.setattr(task_worker, "_PROCESS_TAG", _CURRENT_TAG)
     current = _leased_checkpointed_task("current", _CURRENT_OWNER, isolated_db, zero_cost=True)
 
@@ -110,12 +89,11 @@ def test_a_new_process_reclaims_leases_a_killed_process_left_within_seconds(
     assert retried.attempt == 2
 
     # A paid task may have a billed call in flight: it keeps the unknown
-    # outcome, stops its run, and its reserved charge is never released.
+    # outcome and stops its run.
     assert failed.status == "failed"
     assert failed.error == UNKNOWN_PROVIDER_OUTCOME_ERROR
     paid_run = runs.get_run(paid.run_id, db_path=isolated_db)
     assert paid_run is not None and paid_run.status == RunStatus.FAILED.value
-    assert _paid_call(isolated_db) == (_RESERVED_MICROEUR, 0)
 
     # A lease this process holds is never taken from it.
     kept = tasks.get_task(current.id, db_path=isolated_db)

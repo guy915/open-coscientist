@@ -53,10 +53,10 @@ export function PrivacyContent() {
           Research goals, chat context and document excerpts are sent to the
           model providers used for your request. The service uses OpenRouter
           free or promotional routes and their upstream hosts. Operator-funded
-          requests may also use Anthropic or Azure OpenAI when available. With
-          BYOK, your selected provider (Anthropic, DeepSeek, Gemini, OpenAI or
-          OpenRouter) receives the request and its key. A custom model follows
-          that provider’s terms.
+          requests may also use Anthropic when available. With BYOK, your
+          selected provider (Anthropic, DeepSeek, Gemini, OpenAI or OpenRouter)
+          receives the request and its key. A custom model follows that
+          provider’s terms.
         </p>
         <p>
           Free routes may retain prompts or use them for training. Most free
@@ -103,15 +103,13 @@ export function PrivacyContent() {
         </p>
         <p>
           Some recipients and their infrastructure are outside the European
-          Economic Area. Azure’s resource is in Sweden Central, but its Global
-          Standard deployment does not guarantee that inference stays in the EU.
-          A European resource or tracing region does not establish where every
-          provider or subprocessor operates. Where required, transfers need an
-          applicable adequacy decision or appropriate safeguards such as the
-          European Commission’s standard contractual clauses. Contact the owner
-          for the applicable arrangements and a copy of safeguards. Choosing a
-          model is not a waiver of your GDPR rights or consent to unspecified
-          transfers.
+          Economic Area. A European resource or tracing region does not
+          establish where every provider or subprocessor operates. Where
+          required, transfers need an applicable adequacy decision or
+          appropriate safeguards such as the European Commission’s standard
+          contractual clauses. Contact the owner for the applicable arrangements
+          and a copy of safeguards. Choosing a model is not a waiver of your
+          GDPR rights or consent to unspecified transfers.
         </p>
       </section>
       <section>

@@ -8,8 +8,8 @@ the code hooks in.
 
 Use UptimeRobot with a five-minute interval and web/app notifications only.
 Remove email contacts/actions and disable personal email subscriptions.
-Keep the Azure budget email alert and the Cloudflare tunnel-health
-notification (degraded or down) as the only email alerts. The container
+Keep the Cloudflare tunnel-health notification (degraded or down) as the only
+email alert. The container
 healthchecks do not replace these recurring monitors.
 
 | Monitor | URL | Alert when |
@@ -127,8 +127,8 @@ persisted logs remain local.
 These are operator configuration instructions; repository changes do not
 create dashboards or alert recipients. Use the operator's configured webhook/app
 integration for every action, remove email actions/contacts and disable
-personal issue-email subscriptions. Only the Azure budget email stays
-enabled.
+personal issue-email subscriptions. Only the Cloudflare tunnel-health email
+stays enabled.
 
 ### Honeycomb
 
@@ -149,7 +149,7 @@ repeated notifications while unchanged. Filter all queries on
 For these absolute count/token triggers, use sampling **1.0**;
 sampled counts understate usage. The throttle trigger counts classified
 retries, not every upstream 429. Output burn is a spike warning to inspect
-Azure Cost Management and durable provider-usage/reservation records, not a EUR cost
+the Anthropic Console usage page and durable provider-usage/reservation records, not a cost
 estimate or credit-exhaustion detector. Missing usage is unknown, never zero.
 UptimeRobot supplies the outage signal when the API cannot export spans.
 Do not add researcher content to telemetry to make a query possible.

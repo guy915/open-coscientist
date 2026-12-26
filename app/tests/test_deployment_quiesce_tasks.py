@@ -12,9 +12,7 @@ from co_scientist.orchestration.repository import tasks, tasks_lifecycle
 from co_scientist.platform.db import connect, runs
 from co_scientist.platform.db.models import RunStatus, ScientificTask
 from co_scientist.platform.llm import complete_request, offline_guard
-from co_scientist.platform.llm.request.azure import LUNA
 
-from tests._azure_ledger import record_azure_allowance
 from tests._client import make_operator_client
 from tests._llm_fake_backend import completion_response, install_completion_backend
 from tests._store_helpers import enqueue_task, mark_task_leased, seed_run
@@ -236,16 +234,11 @@ async def test_worker_after_ready_does_not_claim_or_consume_an_attempt(
     assert dispatches == []
 
 
-async def test_unknown_paid_call_keeps_quiesce_closed_and_spend_unsettled(
+async def test_unknown_call_keeps_quiesce_closed_and_is_never_replayed(
     isolated_db: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run_id, task = _queued_task(isolated_db, "unknown-paid")
-    monkeypatch.setenv("LLM_TOTAL_BUDGET_EUR", "1")
-    monkeypatch.setenv("LLM_AZURE_ENABLED", "true")
-    monkeypatch.setenv("LLM_AZURE_EXPIRES_AT", "2099-01-04T00:00:00+00:00")
-    monkeypatch.setenv("LLM_USD_TO_EUR", "0.88")
-    record_azure_allowance(isolated_db)
+    run_id, task = _queued_task(isolated_db, "unknown-call")
     provider_calls = 0
 
     async def provider(**_kwargs: Any) -> Any:
@@ -254,7 +247,7 @@ async def test_unknown_paid_call_keeps_quiesce_closed_and_spend_unsettled(
         raise LLMTimeoutError("provider did not answer")
 
     async def dispatch(_task: ScientificTask, *, db_path: str | None) -> dict[str, bool]:
-        await _complete(LUNA)
+        await _complete()
         return {"unexpected_answer": True}
 
     _install_provider(monkeypatch, provider)
@@ -267,10 +260,8 @@ async def test_unknown_paid_call_keeps_quiesce_closed_and_spend_unsettled(
     assert state["active_operations"] == 0
     assert state["unanswered_calls"] == 1
     with connect(isolated_db) as conn:
-        spend = conn.execute("SELECT charged_microeur, settled FROM llm_spend").fetchone()
         run = conn.execute("SELECT status, error FROM runs WHERE id=?", (run_id,)).fetchone()
     saved = tasks.get_task(task.id, db_path=isolated_db)
-    assert spend is not None and spend["charged_microeur"] > 0 and spend["settled"] == 0
     assert run is not None and run["status"] == RunStatus.FAILED.value
     assert run["error"] is not None and "may have accepted" in run["error"].lower()
     assert saved is not None and saved.status == "failed" and saved.attempt == 1

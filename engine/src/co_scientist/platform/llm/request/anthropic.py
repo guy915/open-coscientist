@@ -14,11 +14,11 @@ from litellm.exceptions import APIError as LiteLLMAPIError
 from litellm.llms.anthropic.chat.transformation import AnthropicConfig
 from litellm.types.llms.openai import AllMessageValues
 
+from co_scientist.core.exceptions import UNAVAILABLE
 from co_scientist.platform.db.anthropic_credit import (
     AnthropicCreditUnavailableError,
     AnthropicPromptTooLongError,
 )
-from co_scientist.platform.db.spend import UNAVAILABLE
 from co_scientist.platform.llm.admission.anthropic import require_credit_available
 from co_scientist.platform.llm.request.cache import HAIKU
 from co_scientist.platform.llm.roles import ROLE_DEFAULTS, current_call_policy

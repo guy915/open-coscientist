@@ -103,8 +103,8 @@ class _TextRequest:
     temperature: float
 
 
-# Token caps leave headroom over the character bounds: a capped Haiku reply
-# falls through to paid Azure.
+# Token caps leave headroom over the character bounds; a capped Haiku reply
+# fails over to the next route.
 _TITLE = _TextRequest("run titling", _TITLE_PROMPT, 40, 15.0, 0.3)
 _RESTATEMENT = _TextRequest("goal restatement", _RESTATEMENT_PROMPT, 260, 20.0, 0.4)
 

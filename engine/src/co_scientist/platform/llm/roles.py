@@ -100,11 +100,6 @@ ROLE_DEFAULTS: dict[str, tuple[ModelTier, ReasoningEffort]] = {
 }
 
 
-# Operator credit runs Luna at its lowest reasoning effort, except the planning
-# and report roles.
-AZURE_MEDIUM_ROLES: frozenset[str] = frozenset({"supervisor", "overview"})
-
-
 @dataclass(frozen=True)
 class CallPolicy:
     role: CallRole = "worker"
@@ -112,7 +107,6 @@ class CallPolicy:
     effort: ReasoningEffort = "medium"
     # False when the caller turns thinking off or the role's effort is none.
     enable_thinking: bool = True
-    azure_effort: ReasoningEffort = "low"
     reasoning_max_tokens: int | None = None
 
 
@@ -134,16 +128,11 @@ def current_call_policy() -> CallPolicy:
     effort = override or default
     if effort not in ("none", "low", "medium"):
         raise ProviderAdmissionError("Model effort must be none, low or medium")
-    reasons = thinking and effort != "none"
-    azure_effort = (
-        "none" if not reasons else override or ("medium" if role in AZURE_MEDIUM_ROLES else "low")
-    )
     return CallPolicy(
         role,
         tier,
         cast(ReasoningEffort, effort),
-        reasons,
-        cast(ReasoningEffort, azure_effort),
+        thinking and effort != "none",
         reasoning_max_tokens,
     )
 

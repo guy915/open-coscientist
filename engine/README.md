@@ -36,7 +36,7 @@ The package requires Python 3.12+; the API image and the MCP server use 3.12.
 ## Models
 
 Model strings follow the LiteLLM convention (`provider/model`). Operator runs
-use free OpenRouter, subscriber credit, then Azure when each slot is configured
+use free OpenRouter, then subscriber credit, when each slot is configured
 and admitted. BYOK selects its own model and credential. Model capabilities,
 routing and prices live in `src/co_scientist/platform/llm/profile/`.
 Select `COSCIENTIST_TEST_DOUBLE=deterministic` for private local tests. A

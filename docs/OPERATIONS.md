@@ -104,7 +104,7 @@ affected stored credentials. Keep database sidecars, caches and outputs out of
 commits and image build contexts.
 
 Use one provider-credential map for offline selection and semantic safety:
-separate maps mistook credentialed Azure/Google deployments for keyless ones
+separate maps mistook credentialed Google deployments for keyless ones
 and silently skipped provider work or contextual review.
 
 Resolve every staged-document ID against its owner before committing a run or
@@ -138,16 +138,13 @@ and re-enqueuing an already-succeeded idempotency key cannot revive the task.
 
 ## Cost accounting
 
-Cost accounting uses measured provider cache-read rates. The Azure ledger uses
-integer micro-EUR and snapshots prices and FX for each reservation. Paid
+Cost accounting uses measured provider cache-read rates. The Anthropic credit
+ledger uses integer micro-USD and snapshots prices for each reservation. Paid
 admission commits durably before dispatch; no database writer spans provider
-I/O. The native client rechecks kill switches, expiry and spend holds after a
-thread wait, immediately before sending. Settlement failure retains the
-reservation and blocks further paid calls.
+I/O. Settlement failure retains the reservation and blocks further paid calls.
 
-See [operator credit setup](azure-setup.md#spending-cutoff) for allowances,
-restore holds and settlement, and [prompt caching](llm-caching.md) for provider
-cache pricing. The ledger covers model tokens; other subscription charges also
+See [Anthropic credit](anthropic-credit.md) for the allowance and settlement,
+and [prompt caching](llm-caching.md) for provider cache pricing. The ledger covers model tokens; other subscription charges also
 reduce the provider credit.
 
 ## Queued work and log cursors
@@ -628,14 +625,14 @@ copy already received by an outside service.
 | Uploaded title/filename, MIME type, size, hash, extraction metadata and extracted text | SQLite `staged_documents`; text copied into evidence/tasks/science outputs | Staged documents 30 days; copied text with its run/chat until deletion | Extraction on the Oracle VM; model providers; derived query words to research APIs |
 | Original uploaded file bytes and extraction intermediates | Request memory and temporary parser/OCR files | Processing lifetime; original uploads are not retained | Oracle VM; local parsers/OCR, not an external conversion service |
 | Hypotheses, reviews, comparisons, citations, retrieval queries/results, full text, claims, plans, reports, errors | SQLite science tables, tasks, events and checkpoints | Run lifetime; may echo supplied text | Selected model provider, Oracle VM, R2 |
-| Prompt-cache text, run/role cache identifier and request partition | Request memory; up to 512 evidence baselines of at most 16,000 characters each in process RAM; Azure partition tracker limited to 4,096 run/role keys; external provider cache | Anthropic requests five-minute ephemeral caching; other provider retention follows its policy. Evidence baselines clear after committed run/data deletion or LRU eviction/restart. Up to 512 hashed erased-run markers block late memoization; filling that bound purges all baselines and disables memoization until restart. Local tracker entries last until eviction/restart; rolling 60-second call cleanup is not key expiry | Anthropic and Azure; Azure receives the run ID/role/optional partition in its cache key |
+| Prompt-cache text, run/role cache identifier and request partition | Request memory; up to 512 evidence baselines of at most 16,000 characters each in process RAM; external provider cache | Anthropic requests five-minute ephemeral caching; other provider retention follows its policy. Evidence baselines clear after committed run/data deletion or LRU eviction/restart. Up to 512 hashed erased-run markers block late memoization; filling that bound purges all baselines and disables memoization until restart. Rolling 60-second call cleanup is not key expiry | Anthropic |
 | BYOK worker/supervisor credentials, provider/model/custom-model choices | Browser local storage for keys and choices; encrypted SQLite `run_credentials`; request and brief validation memory | Browser keys and choices until removed or site data cleared; stored credentials until run or browser-identity deletion | Oracle VM API; selected provider for catalog/probe/completion; R2 holds encrypted rows |
 | Appearance, models, session view and pending creation/reload recovery | Browser local/session storage, listed below | Local until cleared; session until completion/removal/tab closes | Preferences used in requested API calls; no advertising recipient |
 | Optional email in legacy data/configuration | SQLite legacy run configuration/tasks | With the run | Public completion email is disabled; legacy `notification.email` tasks complete without delivery |
 | Feedback category/message, URL, run ID, supplied diagnostic export | SQLite `feedback` | 30 days, newest 200 entries and 10 MiB cap, enforced on submission | Oracle VM/R2; maintainer, no external feedback-mail service |
 | Browser/server diagnostic logs, route/interaction context, trace references | SQLite `app_logs`, bounded browser memory, stdout | Default capture cap 20,000 rows; browser 2,000; no fixed time expiry; owned logs erased on deletion | Container logs on the Oracle VM; a user-selected feedback export; R2 |
 | Connecting-peer hashes, client/day/minute usage, reservations and idempotency receipts | SQLite admission ledgers and in-memory limits | Seven-day expiry, hourly bounded cleanup; live run host mapping with its run | Cloudflare and the Oracle VM receive connection IP; R2 contains database counters |
-| Numeric operator-funded charges, token bounds/usage, model/role/rates and random receipt IDs; the operator's Azure allowance versions (amounts, expiry, verified rates, note) | SQLite `llm_spend` and append-only `llm_azure_allowance`; current ownership link through `provider_token_reservations` | Funding ledger has no automatic expiry; admission link expires after seven days; spent money is not refunded | Oracle VM/R2; no goal/document/email/key/owner-ID columns |
+| Numeric operator-funded charges, token bounds/usage, role/rates and random receipt IDs | SQLite `anthropic_credit`; current ownership link through `provider_token_reservations`; stores from before Azure's removal also keep the unused `llm_spend` and `llm_azure_allowance` tables | Funding ledger has no automatic expiry; admission link expires after seven days; spent money is not refunded | Oracle VM/R2; no goal/document/email/key/owner-ID columns |
 | Technical exception class/position, method and build metadata | Sentry SDK event projections | Business trial events: 90 days; new Developer events: 30 days after downgrade. Existing events keep their ingestion-time retention | Sentry; fresh projections remove arbitrary error messages, user/email, URLs, breadcrumbs, attachments, goals, documents and keys |
 | Timing/outcome, trace/run/task IDs, numeric usage/budget/attempt metadata | Projected OTLP spans | Honeycomb events: 60 days from ingestion; verify in the dashboard | Configured tracing processor (Honeycomb EU); no prompt/document/email/key text or raw exception events |
 | Website/API request IP and browser headers | Infrastructure access logs | Application logs: container logs rotate at 3 × 20 MB per service on the VM; Workers Logs Free 3/Paid 7 days when enabled; other infrastructure records follow provider policy | Cloudflare and Oracle |
@@ -652,15 +649,10 @@ with `only=["modelrun"]`, `zdr=true`, `data_collection="deny"`; do not extend
 that promise to Ling, Nexpro, GLM, MiniMax, Nemotron, Gemma, Dots or fallbacks.
 Inspect each actual `platform/llm/profile/` entry and request-routing policy
 when changing a model. BYOK supports Anthropic, DeepSeek, Gemini, OpenAI and
-OpenRouter/custom models under the chosen provider's policy. The hosted
-Azure resource is in Sweden Central, but Global Standard inference is not a
-guarantee that processing remains in the EU.
+OpenRouter/custom models under the chosen provider's policy.
 
 Provider prompt caching does not establish overall prompt retention. The
-Anthropic adapter requests a five-minute ephemeral cache; Azure receives a
-run-specific cache key containing the run ID, role and optional request
-partition. The local Azure partition tracker is bounded to 4,096 run/role keys,
-with entries retained until eviction or process restart. Numeric cache usage
+Anthropic adapter requests a five-minute ephemeral cache. Numeric cache usage
 may appear in stored call statistics and projected telemetry; prompt text and
 cache-key text must not enter Sentry or exported spans. Source:
 `platform/llm/request/cache.py` and `platform/llm/telemetry.py`.

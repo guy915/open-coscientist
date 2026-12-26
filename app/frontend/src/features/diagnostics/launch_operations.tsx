@@ -52,7 +52,7 @@ export function LaunchOperations() {
             : null,
         expected_revision: control.revision,
       });
-      // Reload the private credit summary; do not turn missing balances into zero.
+      // Reload the private backup summary; do not turn missing values into defaults.
       setControl(await getLaunchControl(token));
       setResult(
         mode === 'open'
@@ -166,16 +166,6 @@ export function LaunchOperations() {
               .{' '}
               {control.backup.verification?.status === 'failed' &&
                 'Verify recovery before resuming new work.'}
-            </p>
-          )}
-          {control.credit?.enabled && (
-            <p className="m-0">
-              Azure: {control.credit.available ? 'available' : 'unavailable'}.
-              Charged and reserved:{' '}
-              {control.credit.charged_and_reserved_microeur === null
-                ? 'unknown'
-                : `€${(control.credit.charged_and_reserved_microeur / 1_000_000).toFixed(2)}`}
-              .
             </p>
           )}
         </form>

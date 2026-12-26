@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from co_scientist.core.exceptions import ProviderAdmissionError
+from co_scientist.core.exceptions import UNAVAILABLE, ProviderAdmissionError
 from co_scientist.platform.db import connect, transaction
 from co_scientist.platform.db.admission import (
     UNKNOWN_HOST,
@@ -16,16 +16,10 @@ from co_scientist.platform.db.admission import (
     settle_provider,
 )
 from co_scientist.platform.db.anthropic_credit import credit_record, disable_credit
-from co_scientist.platform.db.spend import hold_spending, spend_record
 from co_scientist.platform.llm.admission.anthropic import (
     block_credit,
     credit_settlement,
     prepare_credit,
-)
-from co_scientist.platform.llm.admission.spend import (
-    block_spending,
-    prepare_spend,
-    settled_cost,
 )
 
 _app: ContextVar[bool] = ContextVar("service_admission_app", default=False)
@@ -111,7 +105,6 @@ def reserve_physical(
     app = _app.get() if app is None else app
     tokens = _token_reservation(request, app=app, input_tokens_bound=input_tokens_bound)
     path = current_db_path()
-    spend = prepare_spend(request, tokens, path)
     credit = prepare_credit(request, tokens, path)
     return reserve_provider(
         _client.get(),
@@ -119,7 +112,6 @@ def reserve_physical(
         tokens,
         app=app,
         db_path=path,
-        spend=spend,
         credit=credit,
         free_daily_ceiling=_free_ceiling.get(),
     )
@@ -140,16 +132,12 @@ def settle_physical(
             return
         total += value
     try:
-        row = spend_record(receipt.id, receipt.db_path) if receipt.paid else None
-        if receipt.paid and row is None:
-            raise ProviderAdmissionError("No model is available right now")
-        money = settled_cost(row, usage) if row is not None else None
         credit_money = None
         if receipt.credit:
             with connect(receipt.db_path) as conn:
                 credit = credit_record(conn, receipt.id)
             if credit is None:
-                raise ProviderAdmissionError("No model is available right now")
+                raise ProviderAdmissionError(UNAVAILABLE)
             details = (
                 usage.get("prompt_tokens_details")
                 if isinstance(usage, dict)
@@ -169,18 +157,11 @@ def settle_physical(
                 cached=field(details, "cached_tokens"),
                 written=written,
             )
-        settle_provider(receipt, total, money, credit_money, refused=refused)
+        settle_provider(receipt, total, credit_money, refused=refused)
     except Exception as error:
         if receipt.credit:
             block_credit(receipt.db_path)
             with contextlib.suppress(Exception), transaction(receipt.db_path, durable=True) as conn:
                 disable_credit(conn, float("inf"))
-            raise ProviderAdmissionError("No model is available right now") from error
-        if receipt.paid:
-            block_spending(receipt.db_path)
-            # A failed writer may also prevent the durable hold. The process
-            # hold stops calls while the original full reservation survives.
-            with contextlib.suppress(Exception):
-                hold_spending(receipt.id, receipt.db_path)
-            raise ProviderAdmissionError("No model is available right now") from error
+            raise ProviderAdmissionError(UNAVAILABLE) from error
         raise

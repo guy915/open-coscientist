@@ -70,8 +70,6 @@ def _write_json(path: str, payload: dict[str, Any]) -> None:
 def category(host: str, path: str) -> str:
     if host == "api.anthropic.com":
         return "count_tokens" if path.endswith("/count_tokens") else "llm_completion"
-    if host.endswith(".openai.azure.com"):
-        return "llm_completion"
     if host == "eutils.ncbi.nlm.nih.gov":
         return "pubmed_ncbi"
     if host == "api.openalex.org":

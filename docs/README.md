@@ -17,7 +17,6 @@
 | [Launch control](LAUNCH-CONTROL.md) | Operator pause, drain and visitor notice |
 | [Incidents](INCIDENTS.md) | Incident playbooks |
 | [Restore drill](RESTORE-DRILL.md) | Local Litestream backup and restore check |
-| [Operator model credit setup](azure-setup.md) | Provider configuration, Azure allowance and spending cutoff |
 | [Anthropic credit](anthropic-credit.md) | Subscriber credit, monthly admission and settlement |
 | [Model call roles](llm-roles.md) | Reasoning policy, output bounds and provider dispatch |
 | [Prompt caching](llm-caching.md) | Cache boundaries, provider accounting and measurement limits |

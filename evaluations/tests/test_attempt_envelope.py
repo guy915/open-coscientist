@@ -38,7 +38,6 @@ def _send(url: str, **kwargs: Any) -> httpx.Response:
     [
         ("https://api.anthropic.com/v1/messages", "llm_completion"),
         ("https://api.anthropic.com/v1/messages/count_tokens", "count_tokens"),
-        ("https://res.openai.azure.com/openai/v1/responses", "llm_completion"),
         ("https://api.openalex.org/works?search=x", "openalex"),
         ("https://export.arxiv.org/api/query", "arxiv"),
         ("https://www.ebi.ac.uk/europepmc/webservices/rest/search", "europe_pmc"),
@@ -121,7 +120,7 @@ def test_fake_eutils_answers_a_pmc_batch_with_one_article_per_id() -> None:
 def test_the_live_check_total_adds_the_fixed_waves_and_is_never_fitted_to_the_limit() -> None:
     arms = {
         name: {"llm_total": llm, "source_total": source, "final_report": True}
-        for name, llm, source in (("anthropic", 100, 90), ("azure", 50, 60))
+        for name, llm, source in (("anthropic", 100, 90), ("second", 50, 60))
     }
 
     sequence = attempt_envelope._sequence(arms)

@@ -15,12 +15,6 @@ export interface LaunchControl {
   message: string;
   resumes_at: number | null;
   revision: number;
-  credit?: {
-    enabled: boolean;
-    available: boolean;
-    charged_and_reserved_microeur: number | null;
-    total_microeur: number | null;
-  };
   backup?: {
     enabled: boolean;
     verification: {
@@ -48,10 +42,7 @@ export function getLaunchControl(token: string): Promise<LaunchControl> {
 
 export function putLaunchControl(
   token: string,
-  control: Omit<
-    LaunchControl,
-    'revision' | 'credit' | 'backup' | 'cancelled_runs'
-  > & {
+  control: Omit<LaunchControl, 'revision' | 'backup' | 'cancelled_runs'> & {
     expected_revision: number;
   },
 ): Promise<LaunchControl> {
