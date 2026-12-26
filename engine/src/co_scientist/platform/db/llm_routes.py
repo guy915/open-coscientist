@@ -20,10 +20,12 @@ Slot = Literal["openrouter", "anthropic", "azure"]
 
 # A block holds only for the free model that failed, so changing the default
 # free model lifts it. A block without a cause or model predates both being
-# kept and is ignored.
+# kept and is ignored. So is one for an ineligible request: every call checks
+# that against the catalog, and one bad request must not close the route.
 _ACTIVE_BLOCK = (
     "SELECT unavailable_until FROM llm_route_blocks "
-    "WHERE slot='openrouter' AND reason IS NOT NULL AND model=?"
+    "WHERE slot='openrouter' AND reason IS NOT NULL "
+    "AND reason!='free_route_unavailable' AND model=?"
 )
 
 
@@ -158,6 +160,14 @@ def exhaust_free_routes(
             (end, reason, model),
         )
     return end
+
+
+def lift_free_pause(conn: sqlite3.Connection) -> None:
+    """A pause sends calls to the paid provider for a while. When that provider
+    runs out, a shaky free route is better than none."""
+    conn.execute(
+        "DELETE FROM llm_route_blocks WHERE slot='openrouter' AND reason='free_route_down'"
+    )
 
 
 def record_switch(

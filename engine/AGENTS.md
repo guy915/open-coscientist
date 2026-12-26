@@ -181,7 +181,7 @@ These rules keep cost bounded; a change that breaks one multiplies spend.
   call moves only that call on; a run stays on a paid provider only after
   another paid one ran out. Three free failures in a row pause the free route
   for ten minutes, unless it is the only provider. A rate limit or daily cap
-  blocks it until its reset. BYOK runs (a user's own
+  blocks it until its reset; a request the free route cannot take blocks nothing. BYOK runs (a user's own
   provider key) skip operator routing. `COSCIENTIST_REQUIRE_FREE_MODELS` allows
   free routes only; `LLM_ENABLED=false` stops dispatch.
 - `process_mode.py` answers "offline?" and "credential available?"; only

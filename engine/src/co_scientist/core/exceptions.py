@@ -7,6 +7,10 @@ class FreeModelEligibilityError(CoScientistError, RuntimeError):
     """A request lacks zero-cost eligibility; do not send or retry it."""
 
 
+class FreeCatalogUnavailableError(FreeModelEligibilityError):
+    """The price catalog could not be read, so no request can prove it is free."""
+
+
 class ConfigError(CoScientistError):
     """The tool registry or configuration is not initialized or invalid."""
 

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from co_scientist.core.exceptions import (
+    FreeCatalogUnavailableError,
     FreeModelEligibilityError,
     LLMContentFilteredError,
     LLMTimeoutError,
@@ -361,10 +362,12 @@ class _InterviewRoutedStream:
         if isinstance(error, FreeModelEligibilityError):
             if slot != "openrouter":
                 return None
-            _note_failure(self._path, slot, model, error, "free_route_unavailable")
-            return "free_route_unavailable", self._sticky
+            reason = _ineligible_reason(error)
+            _note_failure(self._path, slot, model, error, reason)
+            return reason, self._sticky
         if not _provider_quota(error):
             if not _free_route_error(slot, error):
+                _note_last_failure(slot, model, error)
                 return None
             _note_failure(self._path, slot, model, error, "free_route_error")
             return "free_route_error", self._sticky
@@ -612,10 +615,16 @@ def _pause_free_route(path: str, model: str, error: Exception) -> float | None:
 
 
 # A rate limit with no reset hint is taken as per-minute; a catalog that
-# could not be read is retried soon. Only a daily cap, a spent or rejected
-# key, or an ineligible route blocks the free route to the end of the UTC day.
+# could not be read is retried soon. Only a daily cap or a spent or rejected
+# key blocks the free route to the end of the UTC day.
 _FREE_RATE_LIMIT_BLOCK_SECONDS: Final[float] = 60.0
 _FREE_CATALOG_BLOCK_SECONDS: Final[float] = 300.0
+
+
+def _ineligible_reason(error: FreeModelEligibilityError) -> str:
+    if isinstance(error, FreeCatalogUnavailableError):
+        return "free_catalog_unavailable"
+    return "free_route_unavailable"
 
 
 def _free_route_block_until(error: Exception) -> float | None:
@@ -624,10 +633,8 @@ def _free_route_block_until(error: Exception) -> float | None:
     """
     from co_scientist.platform.db import current_time
 
-    if isinstance(error, FreeModelEligibilityError):
-        if "catalog unavailable" in str(error):
-            return current_time() + _FREE_CATALOG_BLOCK_SECONDS
-        return None
+    if isinstance(error, FreeCatalogUnavailableError):
+        return current_time() + _FREE_CATALOG_BLOCK_SECONDS
     if getattr(error, "status_code", None) == 429 or is_rate_limited(error):
         reset = rate_limit_reset(error)
         if reset is None:
@@ -640,7 +647,7 @@ def _free_route_block_until(error: Exception) -> float | None:
 def _note_failure(path: str, slot: Slot, model: str, error: Exception, reason: str) -> None:
     """Block the free route when it failed, and log why the call moves on."""
     blocked = None
-    if slot == "openrouter" and reason in ("free_route_unavailable", "provider_quota"):
+    if slot == "openrouter" and reason in ("free_catalog_unavailable", "provider_quota"):
         blocked = exhaust_free_routes(
             path, _free_route_block_until(error), reason=reason, model=model
         )
@@ -667,8 +674,8 @@ def _note_declined(slot: Slot, model: str, reason: str) -> None:
 
 
 def _note_last_failure(slot: Slot, model: str, error: Exception) -> None:
-    """Azure is the last slot, so its cause would vanish behind "No model is
-    available"."""
+    """No other provider takes this call, so its cause would vanish behind "No
+    model is available"."""
     log_provider_failure(slot=slot, model=model, error=error, reason="last_provider_failed")
 
 
@@ -859,7 +866,7 @@ async def routed_completion(
         except FreeModelEligibilityError as error:
             if slot != "openrouter":
                 raise
-            previous, reason = slot, "free_route_unavailable"
+            previous, reason = slot, _ineligible_reason(error)
             _note_failure(path, slot, str(args["model"]), error, reason)
         except Exception as error:
             if slot == "azure":
@@ -872,6 +879,7 @@ async def routed_completion(
             elif _free_route_error(slot, error):
                 reason = "free_route_error"
             else:
+                _note_last_failure(slot, str(args["model"]), error)
                 raise
             previous = slot
             _note_failure(path, slot, str(args["model"]), error, reason)

@@ -1290,6 +1290,87 @@ def test_only_lasting_failures_block_the_free_route_all_day(
     assert free_available(path, 10) is not blocks_all_day
 
 
+async def test_a_tool_turn_from_a_paid_provider_can_return_to_the_free_route(
+    path: str, providers: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from co_scientist.platform.llm.admission import free_policy
+    from co_scientist.platform.llm.request.transport import _routed_args
+
+    row = {
+        "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+        "pricing": {"prompt": "0", "completion": "0"},
+    }
+    model = DEFAULT_MODEL.removeprefix("openrouter/")
+    monkeypatch.setattr(free_policy, "current_catalog", lambda: {model: row})
+    paid_turn = {
+        "role": "assistant",
+        "content": "looking",
+        "thinking_blocks": [{"type": "thinking", "thinking": "x", "signature": "y"}],
+        "responses_items": [{"type": "reasoning"}],
+    }
+    request = {"messages": [{"role": "user", "content": "goal"}, paid_turn], "max_tokens": 1000}
+
+    free = _routed_args(request, DEFAULT_MODEL)
+    assert free["messages"][1] == {"role": "assistant", "content": "looking"}
+    assert await free_policy.enforce_free_request(free)
+    paid = _routed_args(request, "anthropic/claude-haiku-5-5")
+    assert paid["messages"][1] == paid_turn
+
+
+async def test_one_ineligible_request_does_not_close_the_free_route(
+    path: str, providers: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from co_scientist.core.exceptions import FreeModelEligibilityError
+
+    async def dispatch(args: dict[str, Any], model: str) -> Any:
+        if model.startswith("openrouter/"):
+            raise FreeModelEligibilityError("zero-cost message contains unqualified fields")
+        return _stream(_stream_chunk(content="answer", finish_reason="stop"))
+
+    response = await _route_interview_stream(
+        path, providers, monkeypatch, dispatch, keep_free_route=True
+    )
+    assert [chunk.choices[0].delta.content async for chunk in response] == ["answer"]
+    assert free_available(path, 10)
+
+
+def test_an_unreadable_price_catalog_closes_the_free_route_briefly(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from co_scientist.core.exceptions import FreeCatalogUnavailableError
+    from co_scientist.platform.db import llm_routes
+    from co_scientist.platform.llm import routing
+
+    monkeypatch.setattr(llm_routes, "current_time", lambda: 200000.0)
+    monkeypatch.setattr("co_scientist.platform.db.current_time", lambda: 200000.0)
+    error = FreeCatalogUnavailableError("zero-cost catalog unavailable or invalid")
+    routing._note_failure(
+        path, "openrouter", DEFAULT_MODEL, error, routing._ineligible_reason(error)
+    )
+    assert not free_available(path, 10)
+    monkeypatch.setattr(llm_routes, "current_time", lambda: 200301.0)
+    assert free_available(path, 10)
+
+
+def test_a_day_block_kept_for_an_ineligible_request_no_longer_holds(path: str) -> None:
+    from co_scientist.platform.db.llm_routes import exhaust_free_routes
+
+    exhaust_free_routes(path, reason="free_route_unavailable")
+    assert free_available(path, 10)
+
+
+@pytest.mark.parametrize(("reason", "free"), [("free_route_down", True), ("provider_quota", False)])
+def test_losing_the_paid_provider_ends_a_pause_but_not_a_quota_block(
+    path: str, providers: str, reason: str, free: bool
+) -> None:
+    from co_scientist.platform.db.llm_routes import exhaust_free_routes
+    from co_scientist.platform.llm.admission.anthropic import mark_credit_exhausted
+
+    exhaust_free_routes(path, reason=reason)
+    mark_credit_exhausted(path, usage_limit=True)
+    assert free_available(path, 10) is free
+
+
 def test_a_provider_failure_logs_why_without_secrets(
     path: str, caplog: pytest.LogCaptureFixture
 ) -> None:

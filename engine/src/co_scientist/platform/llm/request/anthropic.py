@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import os
+import re
 import ssl
 from copy import deepcopy
 from typing import Any, cast
@@ -22,8 +23,9 @@ from co_scientist.platform.llm.admission.anthropic import require_credit_availab
 from co_scientist.platform.llm.request.cache import HAIKU
 from co_scientist.platform.llm.roles import ROLE_DEFAULTS, current_call_policy
 
-# Anthropic answers a console usage limit with a plain HTTP 400.
-USAGE_LIMIT_MARKER = "reached your specified api usage limits"
+# Anthropic answers a console usage limit with a plain HTTP 400. The words
+# before "API" name whose limit it is, such as the workspace's.
+_USAGE_LIMIT = re.compile(r"reached your specified (?:\w+ ){0,3}api usage limits?", re.IGNORECASE)
 API_BASE = "https://api.anthropic.com"
 INPUT_LIMIT = 100_000
 _SHORT_ROLES = frozenset(
@@ -119,16 +121,16 @@ def is_credit_error(error: BaseException) -> bool:
                 "credit balance is too low",
                 "insufficient credits",
                 "insufficient_quota",
-                USAGE_LIMIT_MARKER,
             )
         )
+        or _USAGE_LIMIT.search(text) is not None
     )
 
 
 def is_usage_limit(error: BaseException) -> bool:
     """The console limit can be raised at any time, whatever reset it names."""
     response = getattr(error, "response", None)
-    return USAGE_LIMIT_MARKER in f"{error} {getattr(response, 'text', '')}".lower()
+    return _USAGE_LIMIT.search(f"{error} {getattr(response, 'text', '')}") is not None
 
 
 @functools.cache

@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from co_scientist.core.exceptions import FreeModelEligibilityError
 from co_scientist.platform.llm.roles import current_call_policy
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,9 @@ def provider_error_fields(error: BaseException) -> dict[str, str | int | bool]:
     """Diagnosable, non-private facts about a failed provider call."""
     fields: dict[str, str | int | bool] = {"error_type": type(error).__name__}
     status = _status(error)
+    if isinstance(error, FreeModelEligibilityError):
+        # Our own fixed wording, never request content.
+        fields["provider_message"] = str(error)
     body = _envelope(error)
     if body is not None:
         code = body.get("code", body.get("type"))

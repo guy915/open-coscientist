@@ -186,6 +186,17 @@ async def _await_provider(
         ) from exc
 
 
+# Signed reasoning a paid provider wants back on its own later turns. A call on
+# the free route may follow one of those turns, and that route refuses them.
+_PAID_REPLAY_FIELDS = frozenset({"thinking_blocks", "responses_items"})
+
+
+def _routed_message(message: dict[str, Any], model: str) -> dict[str, Any]:
+    if not model.startswith("openrouter/"):
+        return dict(message)
+    return {key: value for key, value in message.items() if key not in _PAID_REPLAY_FIELDS}
+
+
 def _routed_args(original: dict[str, Any], model: str) -> dict[str, Any]:
     from co_scientist.core.config import settings
 
@@ -207,7 +218,7 @@ def _routed_args(original: dict[str, Any], model: str) -> dict[str, Any]:
         args.pop(key, None)
     args["model"] = model
     args["max_tokens"] = output
-    args["messages"] = [dict(message) for message in original.get("messages", ())]
+    args["messages"] = [_routed_message(message, model) for message in original.get("messages", ())]
     fmt = args.get("response_format") or {}
     if fmt.get("type") == "json_schema" and not model_profile(model).json_schema:
         from co_scientist.platform.llm.request.completion import _inject_schema_into_prompt
