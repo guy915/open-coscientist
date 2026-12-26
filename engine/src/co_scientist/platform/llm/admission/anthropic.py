@@ -18,6 +18,7 @@ from co_scientist.platform.db.anthropic_credit import (
     CreditReservation,
     disable_credit,
 )
+from co_scientist.platform.db.llm_routes import lift_free_pause
 from co_scientist.platform.llm.admission.spend import require_enabled
 from co_scientist.platform.llm.profile import HAIKU, model_profile
 from co_scientist.platform.llm.roles import current_call_policy
@@ -98,6 +99,7 @@ def mark_credit_exhausted(path: str, *, usage_limit: bool = False) -> None:
         until = min(until, current_time() + _USAGE_LIMIT_HOLD_SECONDS)
     with transaction(path, durable=True) as conn:
         disable_credit(conn, until)
+        lift_free_pause(conn)
 
 
 def block_credit(path: str) -> None:

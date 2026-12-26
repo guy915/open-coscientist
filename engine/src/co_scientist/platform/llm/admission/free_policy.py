@@ -15,7 +15,7 @@ import httpx
 import litellm
 
 from co_scientist.core._context import _bind_contextvar
-from co_scientist.core.exceptions import FreeModelEligibilityError
+from co_scientist.core.exceptions import FreeCatalogUnavailableError, FreeModelEligibilityError
 from co_scientist.platform.llm.profile import (
     MEDIUM_EFFORT_TEMPLATE,
     is_free_route,
@@ -115,7 +115,7 @@ def _fetch_catalog() -> dict[str, Any]:
             raise ValueError("empty or duplicate model entries")
         return catalog
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-        raise FreeModelEligibilityError("zero-cost catalog unavailable or invalid") from exc
+        raise FreeCatalogUnavailableError("zero-cost catalog unavailable or invalid") from exc
 
 
 # The shared metadata reader must cross worker threads; API-loop ContextVars are

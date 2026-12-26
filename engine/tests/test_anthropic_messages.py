@@ -176,8 +176,9 @@ def test_credit_error_classification_uses_transport_errors_only() -> None:
     )
 
 
+@pytest.mark.parametrize("scope", ["", "workspace "])
 async def test_a_console_usage_limit_closes_the_slot_for_an_hour(
-    credit: str, monkeypatch: pytest.MonkeyPatch
+    credit: str, monkeypatch: pytest.MonkeyPatch, scope: str
 ) -> None:
     # Anthropic reports a console usage limit as a plain 400, already on the
     # free token count.
@@ -194,7 +195,7 @@ async def test_a_console_usage_limit_closes_the_slot_for_an_hour(
                 "type": "error",
                 "error": {
                     "type": "invalid_request_error",
-                    "message": "You have reached your specified API usage limits. "
+                    "message": f"You have reached your specified {scope}API usage limits. "
                     "You will regain access on 2099-01-01 at 00:00 UTC.",
                 },
             },
