@@ -173,7 +173,7 @@ def prepare_scientist_continuation(
     if before is None:
         return None
     try:
-        return prepare_readmission(run_id, before.research_goal, before.config, db_path=db_path)
+        return prepare_readmission(run_id, db_path=db_path)
     except ProviderAdmissionError as error:
         raise ContinuationAdmissionError(str(error)) from error
 

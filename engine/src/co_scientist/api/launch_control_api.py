@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import os
-import time
 from dataclasses import asdict
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +13,7 @@ from co_scientist.api.operator_access import has_admin_token
 from co_scientist.core.admission_windows import utc_day
 from co_scientist.core.async_bridge import off_loop
 from co_scientist.core.config import settings
-from co_scientist.core.exceptions import ProviderAdmissionError
+from co_scientist.core.exceptions import UNAVAILABLE, ProviderAdmissionError
 from co_scientist.core.run_modes import FREE_TIER_CREDITS
 from co_scientist.domains.access.free_usage import can_afford_any, used_today
 from co_scientist.orchestration.repository import events, tasks_lifecycle
@@ -35,11 +33,7 @@ from co_scientist.platform.db.launch_control import (
     write_control,
 )
 from co_scientist.platform.db.models import RunStatus
-from co_scientist.platform.db.spend import spending_held
-from co_scientist.platform.llm.admission.spend import effective_azure_config
-from co_scientist.platform.llm.execution_policy import deployment_routes_are_free
 from co_scientist.platform.llm.process_mode import (
-    credential_available,
     offline_mode,
     production_routing_enabled,
 )
@@ -69,47 +63,6 @@ class ControlUpdate(BaseModel):
 def _require_operator(request: Request) -> None:
     if not has_admin_token(request):
         raise HTTPException(status_code=403, detail="Operator token required")
-
-
-def _credit_snapshot(conn: Connection) -> dict[str, Any]:
-    enabled = os.getenv("LLM_AZURE_ENABLED", "").lower() in {"true", "1"}
-    if not enabled:
-        return {
-            "enabled": False,
-            "available": False,
-            "charged_and_reserved_microeur": None,
-            "total_microeur": None,
-        }
-    charged = int(
-        conn.execute("SELECT COALESCE(SUM(charged_microeur),0) FROM llm_spend").fetchone()[0]
-    )
-    try:
-        config = effective_azure_config(conn)
-    except ProviderAdmissionError:
-        return {
-            "enabled": True,
-            "available": False,
-            "charged_and_reserved_microeur": charged,
-            "total_microeur": None,
-        }
-    held = spending_held(conn)
-    forecasts = int(
-        conn.execute("SELECT COALESCE(SUM(forecast_microeur),0) FROM llm_routes").fetchone()[0]
-    )
-    return {
-        "enabled": True,
-        "available": charged + forecasts < config.total and not held,
-        "charged_and_reserved_microeur": charged,
-        "total_microeur": config.total,
-    }
-
-
-@lru_cache(maxsize=1)
-def _cached_credit(path: str, bucket: int, config: tuple[str, ...]) -> dict[str, Any]:
-    # Do not rescan the lifetime money ledger for every visitor poll. Cache at
-    # most three seconds, keyed by store and configuration, never researcher ID.
-    with connect(path) as conn:
-        return _credit_snapshot(conn)
 
 
 def _free_refusal(
@@ -183,21 +136,6 @@ def _free_refusal(
 def launch_status(request: Request, response: Response) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     path = default_db_path() or "./coscientist.db"
-    credit = _cached_credit(
-        path,
-        int(time.monotonic() // 3),
-        tuple(
-            os.getenv(name, "")
-            for name in (
-                "LLM_AZURE_ENABLED",
-                "LLM_TOTAL_BUDGET_EUR",
-                "LLM_AZURE_EXPIRES_AT",
-                "LLM_AZURE_CUTOFF_HOURS",
-                "LLM_ENABLED",
-                "LLM_USD_TO_EUR",
-            )
-        ),
-    )
     with connect() as conn:
         conn.execute("BEGIN")
         control = read_control(conn=conn)
@@ -223,21 +161,9 @@ def launch_status(request: Request, response: Response) -> dict[str, Any]:
             slots = available_slots(path).slots
         except ProviderAdmissionError:
             slots = ()
-        free_allowed = any(slot != "azure" or credit["available"] for slot in slots)
+        free_allowed = bool(slots)
         if not free_allowed:
-            reason, message = "credit_exhausted", "No model is available right now"
-    elif not offline_mode() and credit["enabled"] and not credit["available"]:
-        reason = "credit_exhausted"
-        free_allowed = deployment_routes_are_free() and all(
-            credential_available(model)
-            for model in (settings.model_name, settings.effective_supervisor_model)
-            if model
-        )
-        message = (
-            "Azure credit is unavailable. Free routes remain available."
-            if free_allowed
-            else "Azure credit is unavailable. You can use your own key in Settings."
-        )
+            reason, message = "credit_exhausted", UNAVAILABLE
     return {
         "reason": reason,
         "message": message,
@@ -258,7 +184,6 @@ def get_control(request: Request, response: Response) -> dict[str, Any]:
         enabled = os.getenv("COSCIENTIST_LITESTREAM_ACTIVE") == "1"
         return {
             **asdict(read_control(conn=conn)),
-            "credit": _credit_snapshot(conn),
             "backup": {
                 "enabled": enabled,
                 "verification": read_status(Path(default_db_path() or "./coscientist.db"))

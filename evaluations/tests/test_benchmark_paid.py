@@ -208,17 +208,17 @@ else:
     assert result.returncode == 0, result.stderr
 
 
-def test_azure_is_refused_even_with_complete_configuration(tmp_path: Path) -> None:
+def test_a_provider_other_than_anthropic_is_refused_even_with_its_keys_set(tmp_path: Path) -> None:
     script = """
 import sys
 from evaluations.benchmark_paid import configure
 try:
  configure('azure','azure/deployment')
 except ValueError as error:
- assert 'Azure' in str(error)
+ assert 'provider model' in str(error)
  assert 'co_scientist.core.config' not in sys.modules
 else:
- raise AssertionError('Azure benchmark admitted outside the production ledger')
+ raise AssertionError('a non-Anthropic paid benchmark was admitted')
 """
     result = subprocess.run(
         [sys.executable, "-c", script],

@@ -289,7 +289,7 @@ async def test_caller_billing_error_does_not_disable_operator_credit(
         ("overview", 32768, True, "adaptive"),
     ],
 )
-def test_haiku_reasons_where_luna_does_and_always_at_low_effort(
+def test_haiku_reasons_per_role_and_always_at_low_effort(
     role: CallRole, cap: int, thinking: bool, mode: str
 ) -> None:
     from co_scientist.platform.llm.request.thinking import apply_provider_constraints

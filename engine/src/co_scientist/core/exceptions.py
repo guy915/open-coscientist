@@ -68,6 +68,10 @@ class LLMCallBudgetExceededError(CoScientistError):
         )
 
 
+# The one message every refused model dispatch shows.
+UNAVAILABLE = "No model is available right now"
+
+
 # Long platform caps outlast bounded backoff; not ValueError, which would spend
 # durable retries.
 class ProviderAdmissionError(LLMCallBudgetExceededError):

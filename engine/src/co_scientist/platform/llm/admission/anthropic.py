@@ -19,7 +19,7 @@ from co_scientist.platform.db.anthropic_credit import (
     disable_credit,
 )
 from co_scientist.platform.db.llm_routes import lift_free_pause
-from co_scientist.platform.llm.admission.spend import require_enabled
+from co_scientist.platform.llm.admission.switch import require_enabled
 from co_scientist.platform.llm.profile import HAIKU, model_profile
 from co_scientist.platform.llm.roles import current_call_policy
 

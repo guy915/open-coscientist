@@ -4,7 +4,7 @@ import hashlib
 import ipaddress
 import sqlite3
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from co_scientist.core.admission_windows import UTC_DAY_SECONDS, utc_day
 from co_scientist.core.exceptions import DailyProviderAdmissionError, ProviderAdmissionError
@@ -15,7 +15,6 @@ from co_scientist.platform.db.anthropic_credit import (
     settle_credit_amount,
 )
 from co_scientist.platform.db.llm_routes import reserve_free_call
-from co_scientist.platform.db.spend import SpendReservation, reserve_spend, settle_spend
 
 UNKNOWN_HOST = "unknown"
 
@@ -24,10 +23,7 @@ UNKNOWN_HOST = "unknown"
 class ProviderReservation:
     id: str
     db_path: str
-    paid: bool = False
     credit: bool = False
-    # Carries the effective cutoff the store admitted, for the dispatch permit.
-    money: SpendReservation | None = None
 
 
 def connecting_host(host: str | None) -> str:
@@ -152,7 +148,6 @@ def reserve_provider(
     *,
     app: bool,
     db_path: str | None,
-    spend: SpendReservation | None = None,
     credit: CreditReservation | None = None,
     free_daily_ceiling: int | None = None,
 ) -> ProviderReservation:
@@ -162,7 +157,6 @@ def reserve_provider(
     receipt = ProviderReservation(
         uuid.uuid4().hex,
         db_path or default_db_path() or "./coscientist.db",
-        spend is not None,
         credit is not None,
     )
     ceilings = (
@@ -180,10 +174,7 @@ def reserve_provider(
         ),
         ("host", host, settings.provider_host_calls_per_day, settings.provider_host_tokens_per_day),
     )
-    with transaction(receipt.db_path, durable=spend is not None or credit is not None) as conn:
-        if spend is not None:
-            cutoff = reserve_spend(conn, receipt.id, spend)
-            receipt = replace(receipt, money=replace(spend, cutoff=cutoff))
+    with transaction(receipt.db_path, durable=credit is not None) as conn:
         if credit is not None:
             reserve_credit(conn, receipt.id, credit, current_time())
         if free_daily_ceiling is not None:
@@ -218,14 +209,11 @@ def reserve_provider(
 def settle_provider(
     receipt: ProviderReservation,
     used_tokens: int,
-    money: tuple[int, int, int, int | None, int | None] | None = None,
     credit_money: tuple[int, int, int, int, int] | None = None,
     *,
     refused: bool | None = None,
 ) -> None:
-    with transaction(receipt.db_path, durable=receipt.paid or receipt.credit) as conn:
-        if money is not None:
-            settle_spend(conn, receipt.id, *money, refused=refused)
+    with transaction(receipt.db_path, durable=receipt.credit) as conn:
         if credit_money is not None:
             charged, prompt, output, cached, written = credit_money
             settle_credit_amount(

@@ -62,8 +62,6 @@ class ModelProfile:
     responses_api: bool = False
     min_temperature: float | None = None
     price: ModelPrice | None = None
-    version: str | None = None
-    supported_efforts: tuple[str, ...] | None = None
     context_length: int | None = None
     tool_calling: bool | None = None
     medium_effort_flag: bool = False
@@ -85,8 +83,6 @@ class Facts(TypedDict, total=False):
     responses_api: bool
     min_temperature: float | None
     price: ModelPrice | None
-    version: str | None
-    supported_efforts: tuple[str, ...] | None
     context_length: int | None
     medium_effort_flag: bool
 
@@ -134,15 +130,6 @@ def _gateway(
 # Fallbacks must be cheaper, never paid under a free primary, and within the
 # gateway array cap.
 ROUTES: Final[dict[str, Facts]] = {
-    "azure/gpt-6-luna-2026-09-22": {
-        "reasons": True,
-        "responses_api": True,
-        "json_schema": True,
-        "fixed_sampling": True,
-        "version": "2026-09-22",
-        "supported_efforts": ("none", "low", "medium"),
-        "price": ModelPrice(0.10, 0.50, 0.01, 0.125, ModelPrice(0.20, 0.75, 0.02, 0.25)),
-    },
     # Retained explicit route: both Nex variants reason and need bounded-minimal
     # reasoning.
     "openrouter/nex-agi/nex-n2.5-pro:free": _gateway(_FREE),
@@ -264,9 +251,6 @@ ROUTES: Final[dict[str, Facts]] = {
     "openrouter/deepseek/deepseek-v4-flash-0731": {"price": ModelPrice(0.13, 0.28, 0.028)},
     "openrouter/deepseek/deepseek-v4-pro": {"price": ModelPrice(1.60, 3.20, 0.13)},
     "openai/gpt-4o": {"price": ModelPrice(2.50, 10.00)},
-    # Azure uses OpenAI list prices; unpriced BYOK models falsely report free
-    # usage.
-    "azure/gpt-4o": {"price": ModelPrice(2.50, 10.00)},
     "openai/gpt-4o-mini": {"price": ModelPrice(0.15, 0.60)},
     "openai/gpt-6.1-sol": {"price": ModelPrice(2.00, 10.00)},
     "openai/gpt-6-astra": {"price": ModelPrice(10.00, 50.00)},
@@ -411,8 +395,7 @@ def estimate_cost_usd(
     if price.cached_prompt_usd_per_million:
         cached = max(0, min(cached_prompt_tokens, prompt_tokens))
     written = max(0, cache_write_tokens) if price.cache_write_usd_per_million else 0
-    # Claude's normalized prompt includes writes. Azure reports writes as a
-    # separate charge; its conservative credit ledger keeps that distinction.
+    # Claude's normalized prompt includes writes.
     uncached = max(0, prompt_tokens - cached)
     if model_name.startswith("anthropic/") and written:
         uncached = max(0, uncached - written)

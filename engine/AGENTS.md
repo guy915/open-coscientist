@@ -144,8 +144,8 @@ These rules keep cost bounded; a change that breaks one multiplies spend.
 - **One dispatch path.** Engine and app calls share
   `request/transport.py::complete_request`. `request/backend.py` holds the
   installed `CompletionBackend` (`active_backend`, `install_backend`,
-  `using_backend`): `LitellmBackend` by default (SDK retries off; Azure
-  deployments go to `request/azure.py`), `offline/llm.py::OfflineRouter` under
+  `using_backend`): `LitellmBackend` by default (SDK retries off; Azure models
+  are refused), `offline/llm.py::OfflineRouter` under
   the test double, or a test fake (`tests/_llm_fake.py`: `install_fake_llm`,
   `patch_acompletion`). The registry is a module global, not a `ContextVar`, and
   holds no asyncio primitive. Tests install a fake backend instead of patching
@@ -175,11 +175,10 @@ These rules keep cost bounded; a change that breaks one multiplies spend.
 - **Defaults and routing.** `core/config.py::DEFAULT_MODEL` is a zero-priced
   OpenRouter route with free fallbacks for worker, supervisor, chat and semantic
   safety. Operator-funded Express runs try free OpenRouter, then Anthropic
-  Haiku within its monthly credit, then Azure within the euro budget, then fail
-  with "No model is available right now" (`routing.py`, `admission/`,
-  [docs/azure-setup.md](../docs/azure-setup.md)). A failed or timed-out free
-  call moves only that call on; a run stays on a paid provider only after
-  another paid one ran out. Three free failures in a row pause the free route
+  Haiku within its monthly credit, then fail with "No model is available right
+  now" (`routing.py`, `admission/`,
+  [docs/anthropic-credit.md](../docs/anthropic-credit.md)). A failed or
+  timed-out free call moves only that call on. Three free failures in a row pause the free route
   for ten minutes, unless it is the only provider. A rate limit or daily cap
   blocks it until its reset; a request the free route cannot take blocks nothing. BYOK runs (a user's own
   provider key) skip operator routing. `COSCIENTIST_REQUIRE_FREE_MODELS` allows

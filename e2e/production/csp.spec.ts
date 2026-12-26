@@ -140,18 +140,6 @@ for (const theme of ["light", "dark"]) {
             contentType: "application/json",
             headers: { "Cache-Control": "no-store" },
             json: {
-              azure: {
-                available: true,
-                today_eur: 1,
-                week_eur: 2,
-                total_spent_eur: 3,
-                reserved_eur: 4,
-                run_forecasts_eur: 5,
-                total_budget_eur: 100,
-                remaining_eur: 88,
-                burn_eur_per_day: 1,
-                days_at_current_rate: 88,
-              },
               anthropic: {
                 available: true,
                 cycle_spent_usd: 0,
@@ -171,7 +159,7 @@ for (const theme of ["light", "dark"]) {
         expect(spendRequests).toBe(0);
         await load.click();
         await expect(
-          page.getByRole("heading", { name: "Azure", exact: true }),
+          page.getByRole("heading", { name: "Claude API credit", exact: true }),
         ).toBeVisible();
         expect(spendRequests).toBe(1);
         expect(
@@ -182,7 +170,7 @@ for (const theme of ["light", "dark"]) {
         ).not.toContain(token);
         await page.getByLabel("Operator token").fill("");
         await expect(
-          page.getByRole("heading", { name: "Azure", exact: true }),
+          page.getByRole("heading", { name: "Claude API credit", exact: true }),
         ).toHaveCount(0);
       }
       if (path.startsWith("/examples/")) {

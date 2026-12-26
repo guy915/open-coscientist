@@ -68,7 +68,7 @@ def _validate_receipt(
     if provider == "free":
         if environment.get("COSCIENTIST_REQUIRE_FREE_MODELS") != "1":
             raise ValueError("benchmark did not require free models")
-    elif provider in {"anthropic", "azure"}:
+    elif provider == "anthropic":
         if (
             environment.get("COSCIENTIST_REQUIRE_FREE_MODELS") != "0"
             or environment.get("COSCIENTIST_BENCHMARK_PROVIDER") != provider
@@ -228,7 +228,7 @@ def main() -> int:
     parser.add_argument("--main-runs")
     parser.add_argument("--branch-runs")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--provider", choices=("free", "anthropic", "azure"), default="free")
+    parser.add_argument("--provider", choices=("free", "anthropic"), default="free")
     args = parser.parse_args()
     if args.download:
         if not args.main_runs or not args.branch_runs:

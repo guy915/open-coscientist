@@ -6,16 +6,10 @@ from dataclasses import dataclass
 from typing import Literal, cast
 
 from co_scientist.core.admission_windows import utc_day, utc_day_bounds
-from co_scientist.core.exceptions import ProviderAdmissionError
+from co_scientist.core.exceptions import UNAVAILABLE, ProviderAdmissionError
 from co_scientist.platform.db import connect, current_time, transaction
-from co_scientist.platform.db.spend import (
-    UNAVAILABLE,
-    anchored_total,
-    ledger_total,
-    spending_held,
-)
 
-Slot = Literal["openrouter", "anthropic", "azure"]
+Slot = Literal["openrouter", "anthropic"]
 
 
 # A block holds only for the free model that failed, so changing the default
@@ -43,45 +37,17 @@ class OpenRouterCapacityError(ProviderAdmissionError):
 @dataclass(frozen=True)
 class RunRoute:
     slot: Slot
-    azure_allowed: bool
-    forecast: int
 
 
-def remaining_total(conn: sqlite3.Connection, total: int) -> int:
-    limit = anchored_total(conn, total)
-    if limit is None:
-        return 0
-    spent = ledger_total(conn)
-    forecasts = conn.execute(
-        "SELECT COALESCE(SUM(forecast_microeur),0) FROM llm_routes"
-    ).fetchone()[0]
-    return max(0, limit - spent - int(forecasts))
-
-
-def admit_route(
-    conn: sqlite3.Connection,
-    run_id: str,
-    *,
-    slots: tuple[Slot, ...],
-    estimate: int,
-    total: int | None,
-) -> RunRoute:
+def admit_route(conn: sqlite3.Connection, run_id: str, *, slots: tuple[Slot, ...]) -> RunRoute:
     run = conn.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone()
-    if run is None:
+    if run is None or not slots:
         raise ProviderAdmissionError(UNAVAILABLE)
-    allowed = (
-        "azure" in slots
-        and total is not None
-        and 0 < estimate <= remaining_total(conn, total)
-        and not spending_held(conn)
-    )
-    choices = tuple(slot for slot in slots if slot != "azure" or allowed)
-    if not choices:
-        raise ProviderAdmissionError(UNAVAILABLE)
-    route = RunRoute(choices[0], allowed, estimate if allowed else 0)
+    route = RunRoute(slots[0])
+    # Older stores keep the retired paid-credit columns; they stay zero.
     conn.execute(
-        "INSERT INTO llm_routes (run_id,slot,azure_allowed,forecast_microeur) VALUES (?,?,?,?)",
-        (run_id, route.slot, int(route.azure_allowed), route.forecast),
+        "INSERT INTO llm_routes (run_id,slot,azure_allowed,forecast_microeur) VALUES (?,?,0,0)",
+        (run_id, route.slot),
     )
     _provenance(conn, run_id, "none", route.slot, "admission", "worker")
     return route
@@ -89,31 +55,10 @@ def admit_route(
 
 def route_for_run(run_id: str, path: str) -> RunRoute | None:
     with connect(path) as conn:
-        row = conn.execute("SELECT * FROM llm_routes WHERE run_id=?", (run_id,)).fetchone()
+        row = conn.execute("SELECT slot FROM llm_routes WHERE run_id=?", (run_id,)).fetchone()
     if row is None:
         return None
-    return RunRoute(cast(Slot, row["slot"]), bool(row["azure_allowed"]), row["forecast_microeur"])
-
-
-def release_forecast(conn: sqlite3.Connection, run_id: str) -> None:
-    conn.execute("UPDATE llm_routes SET forecast_microeur=0 WHERE run_id=?", (run_id,))
-    conn.execute("DELETE FROM llm_forecast_allocations WHERE run_id=?", (run_id,))
-
-
-def reacquire_forecast(
-    conn: sqlite3.Connection, run_id: str, *, total: int | None, estimate: int
-) -> None:
-    row = conn.execute("SELECT * FROM llm_routes WHERE run_id=?", (run_id,)).fetchone()
-    if row is None:
-        return
-    if total is None or spending_held(conn):
-        allowed = False
-    else:
-        allowed = 0 < estimate <= remaining_total(conn, total) + row["forecast_microeur"]
-    conn.execute(
-        "UPDATE llm_routes SET forecast_microeur=?,azure_allowed=? WHERE run_id=?",
-        (estimate if allowed else 0, int(allowed), run_id),
-    )
+    return RunRoute(cast(Slot, row["slot"]))
 
 
 def free_available(path: str, ceiling: int) -> bool:
@@ -180,7 +125,7 @@ def record_switch(
     *,
     sticky: bool,
 ) -> None:
-    with transaction(path, durable=selected == "azure") as conn:
+    with transaction(path) as conn:
         if not conn.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone():
             raise ProviderAdmissionError(UNAVAILABLE)
         # A failure on the free route never moves the run off it.

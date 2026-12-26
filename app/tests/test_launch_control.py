@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import pytest
 from co_scientist.api import interviews as interview_api
-from co_scientist.api import launch_admission, launch_control_api
+from co_scientist.api import launch_admission
 from co_scientist.api.interviews import turns as interview_turns
 from co_scientist.api.runs import chat, contrib, crud, lifecycle
 from co_scientist.core.config import settings
@@ -26,7 +26,6 @@ from co_scientist.platform.db.launch_control import LaunchPausedError, read_cont
 from co_scientist.platform.db.models import RunRow, RunStatus, ScientificTask
 from fastapi.responses import StreamingResponse
 
-from tests._azure_ledger import record_azure_allowance
 from tests._client import DEFAULT_TEST_CLIENT_ID, create_run, make_client, make_operator_client
 from tests._process_mode_helpers import FakeProcessMode
 from tests._store_helpers import enqueue_task, seed_checkpoint, seed_run
@@ -544,42 +543,7 @@ def test_late_heartbeat_can_renew_owned_lease_but_not_reclaimed_or_cancelled_lea
     assert not tasks.renew_task_lease(task.id, "second", 60, db_path=isolated_db)
 
 
-def test_drain_preserves_unknown_paid_reservations_and_does_not_replay_them() -> None:
-    run = seed_run("synthetic funded run", client_id=DEFAULT_TEST_CLIENT_ID)
-    runs.update_run_status(run.id, RunStatus.RUNNING)
-    with db.transaction(durable=True) as conn:
-        conn.execute(
-            "INSERT INTO llm_spend "
-            "(id,created_at,model,role,reserved_microeur,charged_microeur,"
-            "input_bound,output_bound,rates) "
-            "VALUES ('synthetic-paid',0,'synthetic','synthetic',1000000,1000000,1,1,'{}')"
-        )
-        conn.execute(
-            "INSERT INTO provider_token_reservations "
-            "VALUES ('synthetic-paid',0,?, 'peer',10,0,NULL)",
-            (DEFAULT_TEST_CLIENT_ID,),
-        )
-    assert (
-        make_operator_client()
-        .put("/api/launch-control", json={"paused": True, "drain": True, "expected_revision": 0})
-        .status_code
-        == 200
-    )
-    with db.connect() as conn:
-        assert tuple(
-            conn.execute(
-                "SELECT charged_microeur,settled FROM llm_spend WHERE id='synthetic-paid'"
-            ).fetchone()
-        ) == (1000000, 0)
-        assert (
-            conn.execute(
-                "SELECT used_tokens FROM provider_token_reservations WHERE id='synthetic-paid'"
-            ).fetchone()[0]
-            is None
-        )
-
-
-def test_capacity_and_credit_notices_use_real_ledgers_and_never_invent_an_azure_reset(
+def test_capacity_notice_uses_the_real_ledger(
     fake_process_mode: FakeProcessMode,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -596,25 +560,3 @@ def test_capacity_and_credit_notices_use_real_ledgers_and_never_invent_an_azure_
     assert notice["resumes_at"] == (int(db.current_time() // 86400) + 1) * 86400
     assert not notice["free_runs_allowed"]
     assert notice["byok_runs_allowed"]
-    monkeypatch.setattr(settings, "free_credits_globally_per_day", 55)
-    monkeypatch.setenv("LLM_AZURE_ENABLED", "1")
-    monkeypatch.setenv("LLM_TOTAL_BUDGET_EUR", "1")
-    monkeypatch.setenv("LLM_AZURE_EXPIRES_AT", "2100-01-01T00:00:00+00:00")
-    monkeypatch.setenv("LLM_USD_TO_EUR", "0.88")
-    record_azure_allowance()
-    with db.transaction() as conn:
-        conn.execute(
-            "INSERT INTO llm_spend (id,created_at,model,role,reserved_microeur,charged_microeur,"
-            "input_bound,output_bound,rates) "
-            "VALUES ('synthetic',0,'synthetic','synthetic',1000000,1000000,1,1,'{}')"
-        )
-    launch_control_api._cached_credit.cache_clear()
-    notice = client.get("/api/launch-status").json()
-    assert notice["reason"] == "credit_exhausted" and notice["resumes_at"] is None
-    assert "charged_and_reserved_microeur" not in notice
-    assert (
-        make_operator_client()
-        .get("/api/launch-control")
-        .json()["credit"]["charged_and_reserved_microeur"]
-        == 1000000
-    )

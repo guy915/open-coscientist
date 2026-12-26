@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from co_scientist.core.exceptions import (
+    UNAVAILABLE,
     FreeCatalogUnavailableError,
     FreeModelEligibilityError,
     LLMContentFilteredError,
@@ -26,35 +27,26 @@ from co_scientist.platform.db.llm_routes import (
     Slot,
     exhaust_free_routes,
     free_available,
-    reacquire_forecast,
     record_switch,
     route_for_run,
 )
-from co_scientist.platform.db.spend import UNAVAILABLE
 from co_scientist.platform.llm.admission.anthropic import require_credit_available
 from co_scientist.platform.llm.admission.free_policy import free_models_required
 from co_scientist.platform.llm.admission.service import (
     current_db_path,
     scoped_free_route,
 )
-from co_scientist.platform.llm.admission.spend import (
-    SHORT_CONTEXT_TOKENS,
-    SpendConfig,
-    paid_dispatch_config,
-    require_enabled,
-    scoped_run_spending,
-)
+from co_scientist.platform.llm.admission.switch import require_enabled
 from co_scientist.platform.llm.failure_log import (
     diagnostic_extra,
     is_rate_limited,
     log_provider_failure,
     rate_limit_reset,
 )
-from co_scientist.platform.llm.profile import HAIKU, is_free_route, model_profile
+from co_scientist.platform.llm.profile import HAIKU, is_free_route
 from co_scientist.platform.llm.roles import current_call_policy
 
 logger = logging.getLogger(__name__)
-_LUNA = "azure/gpt-6-luna-2026-09-22"
 
 
 @dataclass(frozen=True)
@@ -94,38 +86,26 @@ def free_call_ceiling() -> int:
 @dataclass(frozen=True)
 class RoutingAdmission:
     slots: tuple[Slot, ...]
-    azure: SpendConfig | None
 
 
 @dataclass(frozen=True)
 class RunReadmission:
     plan: RoutingAdmission
-    estimate: int
 
 
-def prepare_readmission(
-    run_id: str, goal: str, config: dict[str, Any], *, db_path: str | None = None
-) -> RunReadmission | None:
+def prepare_readmission(run_id: str, *, db_path: str | None = None) -> RunReadmission | None:
     path = db_path or current_db_path()
     if route_for_run(run_id, path) is None:
         return None
-    plan = available_slots(path)
-    estimate = express_estimate(goal, config, plan.azure) if plan.azure else 0
-    return RunReadmission(plan, estimate)
+    return RunReadmission(available_slots(path))
 
 
 def recheck_readmission(conn: Connection, run_id: str, admission: RunReadmission | None) -> None:
     if admission is None:
         return
     require_enabled()
-    reacquire_forecast(
-        conn,
-        run_id,
-        total=admission.plan.azure.total if admission.plan.azure else None,
-        estimate=admission.estimate,
-    )
-    row = conn.execute("SELECT azure_allowed FROM llm_routes WHERE run_id=?", (run_id,)).fetchone()
-    if row is None or not any(slot != "azure" or row[0] for slot in admission.plan.slots):
+    row = conn.execute("SELECT 1 FROM llm_routes WHERE run_id=?", (run_id,)).fetchone()
+    if row is None or not admission.plan.slots:
         raise ProviderAdmissionError(UNAVAILABLE)
 
 
@@ -134,59 +114,13 @@ def available_slots(path: str) -> RoutingAdmission:
     slots: list[Slot] = []
     if os.getenv("OPENROUTER_API_KEY") and free_available(path, free_call_ceiling()):
         slots.append("openrouter")
-    azure = None
-    if not free_models_required():
-        if os.getenv("ANTHROPIC_API_KEY"):
-            try:
-                require_credit_available(path)
-                slots.append("anthropic")
-            except ProviderAdmissionError:
-                pass
-        if all(
-            os.getenv(name)
-            for name in (
-                "AZURE_OPENAI_API_KEY",
-                "AZURE_OPENAI_ENDPOINT",
-                "AZURE_OPENAI_DEPLOYMENT",
-            )
-        ):
-            try:
-                azure = paid_dispatch_config(path)
-                slots.append("azure")
-            except ProviderAdmissionError:
-                pass
-    return RoutingAdmission(tuple(slots), azure)
-
-
-def express_estimate(goal: str, config: dict[str, Any], azure: SpendConfig) -> int:
-    # The offline call meter's Express envelope is 57 calls / 720k requested output.
-    # This is a forecast, not measured usage. Physical reserves remain hard.
-    from decimal import ROUND_CEILING, Decimal
-
-    price = model_profile(_LUNA).price
-    if price is None:
-        raise ProviderAdmissionError(UNAVAILABLE)
-    # The offline meter measured four supervisor calls. Allow twelve, plus 45 worker calls,
-    # 100k input bytes each, at the Luna tier those bytes fall in.
-    input_bound = 100_000 + len(goal.encode("utf-8")) + 1024
-    if input_bound > SHORT_CONTEXT_TOKENS:
-        price = price.long_context or price
-    inputs = (
-        57
-        * input_bound
-        * (
-            Decimal(str(price.prompt_usd_per_million))
-            + 4 * Decimal(str(price.cache_write_usd_per_million))
-        )
-    )
-    configured_calls = config.get("max_llm_calls", 1200)
-    if type(configured_calls) is not int or configured_calls <= 0:
-        raise ProviderAdmissionError(UNAVAILABLE)
-    factor = max(Decimal(1), Decimal(configured_calls) / 1200)
-    estimate = (
-        (inputs + 720_000 * Decimal(str(price.completion_usd_per_million))) * factor * azure.fx
-    )
-    return int(estimate.to_integral_value(rounding=ROUND_CEILING))
+    if not free_models_required() and os.getenv("ANTHROPIC_API_KEY"):
+        try:
+            require_credit_available(path)
+            slots.append("anthropic")
+        except ProviderAdmissionError:
+            pass
+    return RoutingAdmission(tuple(slots))
 
 
 class _BufferedStream:
@@ -388,10 +322,7 @@ class _InterviewRoutedStream:
                 timeout = min(timeout, self._remaining_seconds())
 
                 async def dispatch_next(args: dict[str, Any] = args, slot: Slot = slot) -> Any:
-                    with (
-                        scoped_free_route(free_call_ceiling() if slot == "openrouter" else None),
-                        scoped_run_spending(self._scope.run_id),
-                    ):
+                    with scoped_free_route(free_call_ceiling() if slot == "openrouter" else None):
                         return await self._dispatch(args, str(args["model"]))
 
                 task = self._context.copy().run(asyncio.create_task, dispatch_next())
@@ -401,11 +332,6 @@ class _InterviewRoutedStream:
                     "Provider stream exceeded its deadline; outcome unknown"
                 ) from error
             except Exception as error:
-                if slot == "azure":
-                    _note_last_failure(slot, model, error)
-                    if isinstance(error, (ProviderAdmissionError, LLMTimeoutError)):
-                        raise
-                    raise ProviderAdmissionError(UNAVAILABLE) from error
                 failure = self._failure(slot, model, error)
                 if failure is None:
                     raise
@@ -467,12 +393,6 @@ class _InterviewRoutedStream:
                 raise ProviderAdmissionError(
                     "The interview stream failed after output was shown."
                 ) from error
-            if self._slot == "azure":
-                self._done = True
-                _note_last_failure(self._slot, str(self._args["model"]), error)
-                if isinstance(error, (ProviderAdmissionError, LLMTimeoutError)):
-                    raise
-                raise ProviderAdmissionError(UNAVAILABLE) from error
             failure = self._failure(self._slot, str(self._args["model"]), error)
             if failure is None:
                 self._done = True
@@ -719,9 +639,7 @@ def _model(slot: Slot, original: str) -> str:
             and original not in _RETIRED_ROUTES
             else DEFAULT_MODEL
         )
-    if slot == "anthropic":
-        return HAIKU
-    return _LUNA
+    return HAIKU
 
 
 def _choices(scope: RoutingScope, path: str) -> tuple[Slot, ...]:
@@ -735,7 +653,6 @@ def _choices(scope: RoutingScope, path: str) -> tuple[Slot, ...]:
     route = route_for_run(scope.run_id, path)
     if route is None:
         raise ProviderAdmissionError(UNAVAILABLE)
-    choices = tuple(slot for slot in choices if slot != "azure" or route.azure_allowed)
     # A run stays on the paid provider it moved to, and returns to the free
     # route whenever that is available: a failed free call moves only itself.
     if route.slot != "openrouter" and route.slot in choices:
@@ -831,10 +748,7 @@ async def routed_completion(
             )
         args = prepare(request, _model(slot, original))
         try:
-            with (
-                scoped_free_route(free_call_ceiling() if slot == "openrouter" else None),
-                scoped_run_spending(scope.run_id),
-            ):
+            with scoped_free_route(free_call_ceiling() if slot == "openrouter" else None):
                 response = await dispatch(args, str(args["model"]))
                 response, declined, limited = await _read_routed_response(
                     response,
@@ -858,7 +772,6 @@ async def routed_completion(
             _note_answer(path, slot, args)
             return response
         except (AnthropicCreditUnavailableError, OpenRouterCapacityError) as error:
-            # Luna's long-context tier starts far higher; later calls return to Haiku.
             long = isinstance(error, AnthropicPromptTooLongError)
             previous, reason = slot, "long_context" if long else "credit_or_free_cap"
             sticky = sticky and not long
@@ -869,11 +782,6 @@ async def routed_completion(
             previous, reason = slot, _ineligible_reason(error)
             _note_failure(path, slot, str(args["model"]), error, reason)
         except Exception as error:
-            if slot == "azure":
-                _note_last_failure(slot, str(args["model"]), error)
-                if isinstance(error, (ProviderAdmissionError, LLMTimeoutError)):
-                    raise
-                raise ProviderAdmissionError(UNAVAILABLE) from error
             if _provider_quota(error):
                 reason = "provider_quota"
             elif _free_route_error(slot, error):

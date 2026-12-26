@@ -2,7 +2,7 @@ import {useRef, useState} from 'react';
 import {getSpend, type SpendSnapshot} from '@/shared/api/spend';
 import {Button, Card, TextField} from '@/shared/ui';
 
-function money(value: number | null, currency: 'EUR' | 'USD') {
+function money(value: number | null, currency: 'USD') {
   return value === null
     ? 'Not configured'
     : new Intl.NumberFormat(undefined, {style: 'currency', currency}).format(
@@ -36,7 +36,6 @@ export function SpendView() {
     }
   }
 
-  const azure = snapshot?.azure;
   const claude = snapshot?.anthropic;
   return (
     <section className="mx-auto grid max-w-3xl gap-5 p-6 phone:p-4">
@@ -68,43 +67,6 @@ export function SpendView() {
         </p>
       </Card>
       {error && <p role="alert">{error}</p>}
-      {azure && (
-        <Card size="panel">
-          <h2>Azure</h2>
-          <p>Slot {azure.available ? 'available' : 'unavailable'}.</p>
-          <dl className="grid grid-cols-2 gap-3 phone:grid-cols-1">
-            {(
-              [
-                ['Today (UTC)', money(azure.today_eur, 'EUR')],
-                ['This week (from Monday UTC)', money(azure.week_eur, 'EUR')],
-                ['Total spent', money(azure.total_spent_eur, 'EUR')],
-                ['Calls with unknown usage', money(azure.reserved_eur, 'EUR')],
-                [
-                  'Admitted run forecasts',
-                  money(azure.run_forecasts_eur, 'EUR'),
-                ],
-                ['Hard total', money(azure.total_budget_eur, 'EUR')],
-                ['Remaining after holds', money(azure.remaining_eur, 'EUR')],
-                [
-                  'Burn per day (last 7 days)',
-                  money(azure.burn_eur_per_day, 'EUR'),
-                ],
-                [
-                  'Days at that rate',
-                  azure.days_at_current_rate === null
-                    ? 'No rate yet'
-                    : azure.days_at_current_rate.toFixed(1),
-                ],
-              ] as const
-            ).map(([label, value]) => (
-              <div key={label}>
-                <dt className="text-cosci-muted">{label}</dt>
-                <dd className="m-0">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
-      )}
       {claude && (
         <Card size="panel">
           <h2>Claude API credit</h2>

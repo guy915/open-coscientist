@@ -1,8 +1,8 @@
 # Subscriber API credit
 
 The operator slot uses `anthropic/claude-haiku-5-5` at the direct Messages API.
-It is capacity between free OpenRouter routes and Azure. BYOK stays separate.
-Routing admits the slot and separately admits each Azure fallback.
+It is the capacity behind the free OpenRouter routes and the last operator slot.
+BYOK stays separate.
 Operator runs stay Express; Standard and larger runs require BYOK.
 
 Set `ANTHROPIC_API_KEY` on the API service only. Claim the provider credits
@@ -23,16 +23,15 @@ The metadata request has a separate provider rate limit; include it in the live
 check's request allocation. No writer covers a count or Messages request.
 
 Reject a counted prompt above 100,000 tokens before sending Messages; Haiku
-bills it at five times the input rate. Operator routing then sends that one call
-to Luna, whose long tier starts at 272,000 tokens, and the next call returns to
-Haiku. Without an admitted Azure slot the call has no provider. Counts are
+bills it at five times the input rate. No later operator slot exists, so that
+call has no provider; the next call returns to Haiku. Counts are
 provider estimates with small possible differences from billed usage. Reserve
 at the higher price tier, with the full cache-write rate and output allowance;
 settle the actual tier and cache buckets using saved prices. Inclusive prompt
 usage contains ordinary input, cache reads and cache writes. Price each once.
 Thinking is already part of output usage, not a second charge.
-Settlement also records whether the provider refused the call, on both the
-credit and Azure ledgers, for every physical call role; `NULL` means not measured.
+Settlement also records whether the provider refused the call, on the credit
+ledger, for every physical call role; `NULL` means not measured.
 The private spend view counts them per role. No prompt, header or error body is kept.
 
 Every call uses effort low. A call reasons (adaptive thinking) where its role
@@ -54,9 +53,8 @@ interrupted streams keep their full reservations across restart and reset.
 Settlement is atomic and idempotent. A settlement failure blocks further credit
 calls rather than release unconfirmed spend. No credit row is erased with a run.
 
-A refusal is billed from any returned usage and counted by call type. Routing
-separately admits Azure for that call, records the switch and stops after Azure.
-There is no server-side fallback. No measured refusal rate or cache saving is
+A refusal is billed from any returned usage and counted by call type. There is
+no later operator slot and no server-side fallback. No measured refusal rate or cache saving is
 available from hermetic tests. Effort changes only after paired quality
 results by call type. Message Batches are not implemented. The provider offers
 a 50% discount for offline batches; live runs never use them.

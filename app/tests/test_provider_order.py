@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -17,19 +16,14 @@ from co_scientist.platform.db.llm_routes import (
     free_available,
     reserve_free_call,
 )
-from co_scientist.platform.db.models import RunStatus
 from co_scientist.platform.db.runs import RunCreateOptions
-from co_scientist.platform.db.spend import SpendReservation, reserve_spend, settle_spend
 from co_scientist.platform.llm.roles import CallRole
-
-from tests._azure_ledger import record_azure_allowance
 
 
 @pytest.fixture
 def path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     path = str(tmp_path / "routes.db")
     monkeypatch.setenv("COSCIENTIST_DB_PATH", path)
-    record_azure_allowance(path)
     return path
 
 
@@ -43,127 +37,12 @@ def _run(path: str, tier: str = "express") -> str:
     ).id
 
 
-_RATES = '{"input": "9", "output": "9", "cached": "9", "write": "9", "fx": "9"}'
-
-
-def _quote(run_id: str, amount: int = 60) -> SpendReservation:
-    return SpendReservation(
-        "azure/gpt-6-luna-2026-09-22", "worker", amount, 100, float("inf"), 100, 100, _RATES, run_id
-    )
-
-
-def test_run_forecast_must_fit_for_every_free_tier(path: str) -> None:
-    first, second, standard = _run(path), _run(path), _run(path, "standard")
+def test_a_run_starts_on_its_first_available_slot(path: str) -> None:
+    first, second = _run(path), _run(path)
     with transaction(path) as conn:
-        one = admit_route(conn, first, slots=("anthropic", "azure"), estimate=70, total=100)
-        two = admit_route(conn, second, slots=("anthropic", "azure"), estimate=70, total=100)
-        assert one.azure_allowed and not two.azure_allowed
-        assert two.slot == "anthropic"
-        # Keyless free credits cover every tier; the forecast still has to fit.
+        assert admit_route(conn, first, slots=("anthropic",)).slot == "anthropic"
         with pytest.raises(ProviderAdmissionError):
-            admit_route(conn, standard, slots=("azure",), estimate=31, total=100)
-        assert admit_route(conn, standard, slots=("azure",), estimate=30, total=100).azure_allowed
-
-
-def test_azure_only_run_is_refused_when_estimate_does_not_fit(path: str) -> None:
-    run_id = _run(path)
-    with transaction(path) as conn, pytest.raises(ProviderAdmissionError):
-        admit_route(conn, run_id, slots=("azure",), estimate=101, total=100)
-
-
-def test_physical_reserve_converts_forecast_and_settlement_restores_unused_part(path: str) -> None:
-    run_id = _run(path)
-    with transaction(path) as conn:
-        admit_route(conn, run_id, slots=("azure",), estimate=90, total=100)
-        reserve_spend(conn, "call", _quote(run_id))
-        assert conn.execute("SELECT forecast_microeur FROM llm_routes").fetchone()[0] == 30
-        assert conn.execute("SELECT charged_microeur FROM llm_spend").fetchone()[0] == 60
-        settle_spend(conn, "call", 10, 10, 10, 0, 0)
-        assert conn.execute("SELECT forecast_microeur FROM llm_routes").fetchone()[0] == 80
-        settle_spend(conn, "call", 0, 0, 0, 0, 0)
-        assert conn.execute("SELECT forecast_microeur FROM llm_routes").fetchone()[0] == 80
-
-
-def test_concurrent_calls_and_forecasts_never_cross_total(path: str) -> None:
-    run_id = _run(path)
-    with transaction(path) as conn:
-        admit_route(conn, run_id, slots=("azure",), estimate=90, total=100)
-
-    def reserve(index: int) -> bool:
-        try:
-            with transaction(path, durable=True) as conn:
-                reserve_spend(conn, str(index), _quote(run_id))
-            return True
-        except ProviderAdmissionError:
-            return False
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        assert sum(pool.map(reserve, range(8))) == 1
-    with connect(path) as conn:
-        money = conn.execute("SELECT SUM(charged_microeur) FROM llm_spend").fetchone()[0]
-        forecast = conn.execute("SELECT SUM(forecast_microeur) FROM llm_routes").fetchone()[0]
-        assert money + forecast == 90
-
-
-@pytest.mark.parametrize("action", ["terminal", "delete"])
-def test_terminal_or_deleted_run_releases_only_forecast_and_keeps_unknown_money(
-    path: str, action: str
-) -> None:
-    run_id = _run(path)
-    with transaction(path) as conn:
-        admit_route(conn, run_id, slots=("azure",), estimate=90, total=100)
-        reserve_spend(conn, "unknown", _quote(run_id))
-    if action == "terminal":
-        runs.update_run_status(run_id, RunStatus.CANCELLED, db_path=path)
-    else:
-        runs.delete_run(run_id)
-    with connect(path) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM llm_forecast_allocations").fetchone()[0] == 0
-        assert (
-            conn.execute("SELECT COALESCE(SUM(forecast_microeur),0) FROM llm_routes").fetchone()[0]
-            == 0
-        )
-        assert conn.execute("SELECT charged_microeur FROM llm_spend").fetchone()[0] == 60
-        settle_spend(conn, "unknown", 10, 10, 10, 0, 0)
-        assert (
-            conn.execute("SELECT COALESCE(SUM(forecast_microeur),0) FROM llm_routes").fetchone()[0]
-            == 0
-        )
-
-
-@pytest.mark.parametrize("path_taken", ["task_failure", "restart", "startup_heal"])
-def test_failed_run_releases_its_forecast_on_every_failure_path(path: str, path_taken: str) -> None:
-    from co_scientist.orchestration.repository import runs_views
-
-    run_id, other = _run(path), _run(path)
-    with transaction(path) as conn:
-        admit_route(conn, run_id, slots=("azure",), estimate=90, total=100)
-        assert not admit_route(
-            conn, other, slots=("anthropic", "azure"), estimate=90, total=100
-        ).azure_allowed
-    runs.update_run_status(run_id, RunStatus.RUNNING, db_path=path)
-    if path_taken == "task_failure":
-        with transaction(path) as conn:
-            runs_views._settle_run_for_failed_task(
-                conn, run_id, "engine.generate", "provider rejected", retryable=False
-            )
-    elif path_taken == "restart":
-        assert runs_views.reconcile_interrupted_runs(path)["failed"] == [run_id]
-    else:
-        with transaction(path) as conn:
-            conn.execute("UPDATE runs SET status='failed' WHERE id=?", (run_id,))
-        runs_views.reconcile_interrupted_runs(path)
-    with transaction(path) as conn:
-        run = runs.get_run(run_id, conn=conn)
-        assert run is not None and run.status == RunStatus.FAILED.value
-        assert (
-            conn.execute(
-                "SELECT forecast_microeur FROM llm_routes WHERE run_id=?", (run_id,)
-            ).fetchone()[0]
-            == 0
-        )
-        conn.execute("DELETE FROM llm_routes WHERE run_id=?", (other,))
-        assert admit_route(conn, other, slots=("azure",), estimate=90, total=100).azure_allowed
+            admit_route(conn, second, slots=())
 
 
 def test_free_slot_cap_is_atomic_and_renews_next_utc_day(
@@ -208,47 +87,14 @@ def test_a_block_without_a_cause_no_longer_holds_the_free_route(
 def providers(path: str, monkeypatch: pytest.MonkeyPatch) -> str:
     for name, value in {
         "LLM_ENABLED": "true",
-        "LLM_AZURE_ENABLED": "true",
-        "LLM_TOTAL_BUDGET_EUR": "1",
-        "LLM_AZURE_EXPIRES_AT": "2099-01-04T00:00:00+00:00",
-        "LLM_USD_TO_EUR": "0.88",
         "OPENROUTER_API_KEY": "fake-router",
         "ANTHROPIC_API_KEY": "fake-subscriber",
-        "AZURE_OPENAI_API_KEY": "fake-azure",
-        "AZURE_OPENAI_ENDPOINT": "https://test.openai.azure.com",
-        "AZURE_OPENAI_DEPLOYMENT": "azure-deployment",
     }.items():
         monkeypatch.setenv(name, value)
-    record_azure_allowance(path)
     run_id = _run(path)
     with transaction(path) as conn:
-        admit_route(
-            conn, run_id, slots=("openrouter", "anthropic", "azure"), estimate=900000, total=1000000
-        )
+        admit_route(conn, run_id, slots=("openrouter", "anthropic"))
     return run_id
-
-
-def _azure_response() -> dict[str, Any]:
-    return {
-        "id": "response-one",
-        "object": "response",
-        "created_at": 1,
-        "status": "completed",
-        "model": "azure-deployment",
-        "output": [
-            {
-                "type": "message",
-                "role": "assistant",
-                "content": [{"type": "output_text", "text": "Azure answer", "annotations": []}],
-            }
-        ],
-        "usage": {
-            "input_tokens": 20,
-            "output_tokens": 3,
-            "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
-            "output_tokens_details": {"reasoning_tokens": 1},
-        },
-    }
 
 
 def _message(*, refused: bool) -> dict[str, Any]:
@@ -325,15 +171,7 @@ async def test_real_sdk_order_and_refusal_falls_back_for_only_that_call(
         sent.append(("anthropic", json.loads(request.content)))
         return httpx.Response(200, request=request, json=_message(refused=messages == 1))
 
-    def send_sync(client: httpx.Client, request: httpx.Request, **kwargs: Any) -> httpx.Response:
-        _no_writer(path)
-        assert request.url.host == "test.openai.azure.com"
-        assert request.url.path == "/openai/v1/responses"
-        sent.append(("azure", json.loads(request.content)))
-        return httpx.Response(200, request=request, json=_azure_response())
-
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
-    monkeypatch.setattr(httpx.Client, "send", send_sync)
     request = {
         "model": DEFAULT_MODEL,
         "messages": [{"role": "user", "content": "goal"}],
@@ -345,24 +183,20 @@ async def test_real_sdk_order_and_refusal_falls_back_for_only_that_call(
         scoped_operator_routing(providers),
         scoped_call_policy("safety"),
     ):
-        answer = await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
-        assert answer.choices[0].message.content == "Azure answer"
+        # The subscriber refusal was the last provider for this call.
+        with pytest.raises(ProviderAdmissionError):
+            await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
         another = await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
         assert another.choices[0].message.content == "Subscriber answer"
-    assert [slot for slot, _ in sent] == ["openrouter", "anthropic", "azure", "anthropic"]
+    assert [slot for slot, _ in sent] == ["openrouter", "anthropic", "anthropic"]
     assert sent[1][1]["output_config"] == {"effort": "low"}
-    assert sent[2][1]["reasoning"] == {"effort": "low"}
-    assert sent[2][1]["model"] == "azure-deployment"
-    assert "extra_body" not in sent[2][1]
     with connect(path) as conn:
         assert conn.execute("SELECT slot FROM llm_routes").fetchone()[0] == "openrouter"
         assert conn.execute("SELECT SUM(charged_microusd) FROM anthropic_credit").fetchone()[0] == 4
-        assert conn.execute("SELECT SUM(charged_microeur) FROM llm_spend").fetchone()[0] == 4
         assert [
             row[0]
             for row in conn.execute("SELECT refused FROM anthropic_credit ORDER BY created_at")
         ] == [1, 0]
-        assert conn.execute("SELECT refused FROM llm_spend").fetchone()[0] == 0
         history = [
             json.loads(row[0])
             for row in conn.execute(
@@ -372,7 +206,6 @@ async def test_real_sdk_order_and_refusal_falls_back_for_only_that_call(
         assert [(row["from"], row["to"]) for row in history] == [
             ("none", "openrouter"),
             ("openrouter", "anthropic"),
-            ("anthropic", "azure"),
             # The second call also had to leave the still blocked free route.
             ("openrouter", "anthropic"),
         ]
@@ -408,6 +241,9 @@ def _interview_route(path: str) -> None:
         conn.execute("UPDATE llm_routes SET slot='anthropic'")
 
 
+_FREE_ROUTE = "openrouter/inclusionai/ling-3.1-flash"
+
+
 async def _route_interview_stream(
     path: str,
     run_id: str,
@@ -439,7 +275,7 @@ async def _route_interview_stream(
     ):
         return await routed_completion(
             request,
-            "openrouter/inclusionai/ling-3.1-flash",
+            _FREE_ROUTE,
             dispatch=dispatch,
             prepare=prepare,
             refused=lambda response: (
@@ -574,17 +410,16 @@ async def test_interview_empty_refusal_or_output_cap_can_fall_back_before_visibl
 
     async def dispatch(args: dict[str, Any], model: str) -> Any:
         calls.append(model)
-        if model == "anthropic/claude-haiku-5-5":
+        if model == _FREE_ROUTE:
             return _stream(_stream_chunk(finish_reason=terminal_reason))
-        return _stream(_stream_chunk(content="Azure answer", finish_reason="stop"))
+        return _stream(_stream_chunk(content="Subscriber answer", finish_reason="stop"))
 
-    response = await _route_interview_stream(path, providers, monkeypatch, dispatch)
+    response = await _route_interview_stream(
+        path, providers, monkeypatch, dispatch, keep_free_route=True
+    )
     chunk = await response.__anext__()
-    assert chunk.choices[0].delta.content == "Azure answer"
-    assert calls == [
-        "anthropic/claude-haiku-5-5",
-        "azure/gpt-6-luna-2026-09-22",
-    ]
+    assert chunk.choices[0].delta.content == "Subscriber answer"
+    assert calls == [_FREE_ROUTE, "anthropic/claude-haiku-5-5"]
     with connect(path) as conn:
         events = [
             json.loads(row[0])
@@ -628,7 +463,6 @@ async def test_interview_fallback_keeps_policy_and_app_budget_after_scope_exit(
         current_completion_budget,
         record_provider_request,
     )
-    from co_scientist.platform.llm.admission.spend import current_spending_run_id
     from co_scientist.platform.llm.llm_scope import in_app_call_scope
     from co_scientist.platform.llm.request.transport import _routed_args
     from co_scientist.platform.llm.roles import current_call_policy
@@ -659,7 +493,7 @@ async def test_interview_fallback_keeps_policy_and_app_budget_after_scope_exit(
         assert budget is not None
         budgets.append(budget)
         record_provider_request()
-        if model == "anthropic/claude-haiku-5-5":
+        if model == _FREE_ROUTE:
             return _stream(_stream_chunk(finish_reason="content_filter"))
         policy = current_call_policy()
         fallback_context.append(
@@ -668,7 +502,6 @@ async def test_interview_fallback_keeps_policy_and_app_budget_after_scope_exit(
                 policy.enable_thinking,
                 policy.reasoning_max_tokens,
                 in_app_call_scope(),
-                current_spending_run_id(),
             )
         )
         return _stream(_stream_chunk(content="fallback answer"))
@@ -681,19 +514,19 @@ async def test_interview_fallback_keeps_policy_and_app_budget_after_scope_exit(
         enable_thinking=False,
         reasoning_max_tokens=29,
         prepare=prepare,
+        keep_free_route=True,
     )
     assert (await response.__anext__()).choices[0].delta.content == "fallback answer"
     assert budgets[0] is budgets[1]
     assert budgets[0].count == 2
-    assert fallback_context == [("interview", False, 29, True, providers)]
-    assert prepared_context[1] == (
-        "azure/gpt-6-luna-2026-09-22",
+    assert fallback_context == [("interview", False, 29, True)]
+    assert prepared_context[1][:6] == (
+        "anthropic/claude-haiku-5-5",
         "interview",
         False,
         29,
         True,
         True,
-        "none",
     )
 
 
@@ -713,20 +546,20 @@ async def test_interview_expired_fallback_deadline_does_not_prepare_or_dispatch(
 
     async def dispatch(args: dict[str, Any], model: str) -> Any:
         calls.append(model)
-        if model == "azure/gpt-6-luna-2026-09-22":
+        if model == "anthropic/claude-haiku-5-5":
             fallback_started.set()
         return _stream(_stream_chunk(finish_reason="content_filter"))
 
     response = await _route_interview_stream(
-        path, providers, monkeypatch, dispatch, prepare=prepare
+        path, providers, monkeypatch, dispatch, prepare=prepare, keep_free_route=True
     )
     response._deadline = asyncio.get_running_loop().time() - 1
     with pytest.raises(LLMTimeoutError):
         await response._advance("refusal", False)
     await asyncio.sleep(0)
 
-    assert calls == ["anthropic/claude-haiku-5-5"]
-    assert prepared == ["anthropic/claude-haiku-5-5"]
+    assert calls == [_FREE_ROUTE]
+    assert prepared == [_FREE_ROUTE]
     assert not fallback_started.is_set()
 
 
@@ -769,9 +602,7 @@ async def test_non_interview_anthropic_stream_keeps_buffered_refusal_failover(
 
     async def dispatch(args: dict[str, Any], model: str) -> Any:
         calls.append(model)
-        if model == "anthropic/claude-haiku-5-5":
-            return delayed_refusal()
-        return _stream(_stream_chunk(content="Azure answer"))
+        return delayed_refusal()
 
     pending = asyncio.create_task(
         _route_interview_stream(path, providers, monkeypatch, dispatch, role="research")
@@ -782,13 +613,11 @@ async def test_non_interview_anthropic_stream_keeps_buffered_refusal_failover(
         assert not finished.is_set()
     finally:
         release_provider.set()
-    response = await pending
+    # The whole refusal is read before routing gives up; no provider follows.
+    with pytest.raises(ProviderAdmissionError):
+        await pending
     assert finished.is_set()
-    assert calls == [
-        "anthropic/claude-haiku-5-5",
-        "azure/gpt-6-luna-2026-09-22",
-    ]
-    assert (await response.__anext__()).choices[0].delta.content == "Azure answer"
+    assert calls == ["anthropic/claude-haiku-5-5"]
 
 
 async def test_exhausted_slot_skips_immediately_and_stays_disabled_on_next_call(
@@ -822,12 +651,7 @@ async def test_exhausted_slot_skips_immediately_and_stays_disabled_on_next_call(
             },
         )
 
-    def send_sync(client: httpx.Client, request: httpx.Request, **kwargs: Any) -> httpx.Response:
-        sent.append(request.url.path)
-        return httpx.Response(200, request=request, json=_azure_response())
-
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
-    monkeypatch.setattr(httpx.Client, "send", send_sync)
     request = {
         "model": DEFAULT_MODEL,
         "messages": [{"role": "user", "content": "goal"}],
@@ -839,20 +663,16 @@ async def test_exhausted_slot_skips_immediately_and_stays_disabled_on_next_call(
         scoped_operator_routing(providers),
     ):
         for _ in range(2):
-            answer = await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
-            assert answer.choices[0].message.content == "Azure answer"
-    assert sent == [
-        "/v1/messages/count_tokens",
-        "/v1/messages",
-        "/openai/v1/responses",
-        "/openai/v1/responses",
-    ]
+            with pytest.raises(ProviderAdmissionError):
+                await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
+    # The second call does not try the exhausted subscriber credit again.
+    assert sent == ["/v1/messages/count_tokens", "/v1/messages"]
     with connect(path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM anthropic_credit_state").fetchone()[0] == 1
         assert conn.execute("SELECT settled FROM anthropic_credit").fetchone()[0] == 0
 
 
-async def test_long_prompt_moves_one_call_to_luna_and_the_next_returns_to_haiku(
+async def test_long_prompt_fails_one_call_and_the_next_returns_to_haiku(
     path: str, providers: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from co_scientist.core.config import DEFAULT_MODEL
@@ -875,12 +695,7 @@ async def test_long_prompt_moves_one_call_to_luna_and_the_next_returns_to_haiku(
             return httpx.Response(200, request=request, json={"input_tokens": next(counts)})
         return httpx.Response(200, request=request, json=_message(refused=False))
 
-    def send_sync(client: httpx.Client, request: httpx.Request, **kwargs: Any) -> httpx.Response:
-        sent.append(request.url.path)
-        return httpx.Response(200, request=request, json=_azure_response())
-
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
-    monkeypatch.setattr(httpx.Client, "send", send_sync)
     request = {
         "model": DEFAULT_MODEL,
         "messages": [{"role": "user", "content": "goal"}],
@@ -891,29 +706,21 @@ async def test_long_prompt_moves_one_call_to_luna_and_the_next_returns_to_haiku(
         scoped_client("owner", db_path=path),
         scoped_operator_routing(providers),
     ):
-        long = await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
+        with pytest.raises(ProviderAdmissionError):
+            await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
         short = await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
-    assert long.choices[0].message.content == "Azure answer"
     assert short.choices[0].message.content == "Subscriber answer"
     assert sent == [
         "/v1/messages/count_tokens",
-        "/openai/v1/responses",
         "/v1/messages/count_tokens",
         "/v1/messages",
     ]
     with connect(path) as conn:
         assert conn.execute("SELECT slot FROM llm_routes").fetchone()[0] == "anthropic"
-        reasons = [
-            json.loads(row[0])["reason"]
-            for row in conn.execute(
-                "SELECT payload_json FROM run_events WHERE type='model_provider' ORDER BY seq"
-            )
-        ]
-        assert reasons[-1] == "long_context"
 
 
 @pytest.mark.parametrize("cause", ["prompt_cap", "output_cap", "credit_cap"])
-async def test_native_claude_capacity_failover_keeps_low_effort(
+async def test_native_claude_capacity_limits_keep_low_effort_and_stop_the_call(
     path: str, providers: str, monkeypatch: pytest.MonkeyPatch, cause: str
 ) -> None:
     from co_scientist.core.config import DEFAULT_MODEL
@@ -959,13 +766,7 @@ async def test_native_claude_capacity_failover_keeps_low_effort(
         response["stop_reason"] = "max_tokens"
         return httpx.Response(200, request=request, json=response)
 
-    def send_sync(client: httpx.Client, request: httpx.Request, **kwargs: Any) -> httpx.Response:
-        _no_writer(path)
-        sent.append(request.url.path)
-        return httpx.Response(200, request=request, json=_azure_response())
-
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
-    monkeypatch.setattr(httpx.Client, "send", send_sync)
     request = {
         "model": DEFAULT_MODEL,
         "messages": [{"role": "user", "content": "goal"}],
@@ -975,70 +776,39 @@ async def test_native_claude_capacity_failover_keeps_low_effort(
         using_backend(LitellmBackend()),
         scoped_client("owner", db_path=path),
         scoped_operator_routing(providers),
+        pytest.raises(ProviderAdmissionError),
     ):
-        response = await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
-    assert response.choices[0].message.content == "Azure answer"
-    assert sent[-1] == "/openai/v1/responses"
+        await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
     assert sent.count("/v1/messages") == int(cause == "output_cap")
     assert sent.count("/v1/messages/count_tokens") == int(cause != "credit_cap")
 
 
-@pytest.mark.parametrize(
-    "cause", ["kill", "azure_kill", "expired", "total_spent", "provider_error"]
-)
-async def test_azure_terminal_guard_never_calls_a_later_provider(
-    path: str,
-    providers: str,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    cause: str,
+async def test_azure_models_are_refused_before_any_request(
+    path: str, providers: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from co_scientist.core.config import DEFAULT_MODEL
-    from co_scientist.platform.llm.admission.service import scoped_client
-    from co_scientist.platform.llm.request.backend import LitellmBackend, using_backend
     from co_scientist.platform.llm.request.transport import complete_request
-    from co_scientist.platform.llm.routing import scoped_operator_routing
 
-    monkeypatch.delenv("OPENROUTER_API_KEY")
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
-    if cause in ("kill", "azure_kill"):
-        monkeypatch.setenv("LLM_ENABLED" if cause == "kill" else "LLM_AZURE_ENABLED", "false")
-    elif cause == "expired":
-        monkeypatch.setenv("LLM_AZURE_EXPIRES_AT", "2020-01-04T00:00:00+00:00")
-    elif cause == "total_spent":
-        monkeypatch.setenv("LLM_TOTAL_BUDGET_EUR", "0.000001")
-    sent: list[str] = []
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "synthetic-key")
 
-    def send(client: httpx.Client, request: httpx.Request, **kwargs: Any) -> httpx.Response:
-        sent.append(request.url.path)
-        return httpx.Response(
-            500, request=request, json={"error": {"message": "synthetic failure"}}
-        )
+    async def send(client: httpx.AsyncClient, request: httpx.Request, **kwargs: Any) -> Any:
+        raise AssertionError("an Azure model reached the network")
 
-    monkeypatch.setattr(httpx.Client, "send", send)
-    request = {
-        "model": DEFAULT_MODEL,
-        "messages": [{"role": "user", "content": "goal"}],
-        "max_tokens": 1000,
-    }
-    with (
-        using_backend(LitellmBackend()),
-        scoped_client("owner", db_path=path),
-        scoped_operator_routing(providers),
-        pytest.raises(ProviderAdmissionError, match="No model is available right now"),
-    ):
-        await complete_request(request, DEFAULT_MODEL, byok=False, timeout_seconds=5)
-    assert len(sent) == int(cause == "provider_error")
-    logged = "Provider azure failed (last_provider_failed)" in caplog.text
-    assert logged == (cause in ("total_spent", "provider_error"))
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    request = {"messages": [{"role": "user", "content": "goal"}], "max_tokens": 1000}
+    for byok in (False, True):
+        with pytest.raises(ProviderAdmissionError, match="No model is available right now"):
+            await complete_request(
+                {**request, "model": "azure/deployment"},
+                "azure/deployment",
+                byok=byok,
+                timeout_seconds=5,
+            )
 
 
-@pytest.mark.parametrize("slot", ["anthropic", "azure"])
 def test_native_credit_preflight_works_without_openrouter_and_notice_keeps_usable_slot(
     path: str,
     providers: str,
     monkeypatch: pytest.MonkeyPatch,
-    slot: str,
 ) -> None:
     from co_scientist.api.launch_control_api import router
     from co_scientist.core.config import DEFAULT_MODEL
@@ -1051,10 +821,6 @@ def test_native_credit_preflight_works_without_openrouter_and_notice_keeps_usabl
     monkeypatch.delenv("COSCIENTIST_FORCE_OFFLINE", raising=False)
     monkeypatch.delenv("COSCIENTIST_TEST_DOUBLE", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY")
-    if slot == "anthropic":
-        monkeypatch.setenv("LLM_TOTAL_BUDGET_EUR", "0.000001")
-    else:
-        monkeypatch.delenv("ANTHROPIC_API_KEY")
     app = FastAPI()
     app.include_router(router)
     previous = process_mode.install(process_mode.EnvProcessMode())
@@ -1063,11 +829,7 @@ def test_native_credit_preflight_works_without_openrouter_and_notice_keeps_usabl
             assert process_mode.credential_available(DEFAULT_MODEL)
             with TestClient(app) as client:
                 notice = client.get("/api/launch-status", headers={"X-Client-ID": "owner"}).json()
-            if slot == "anthropic":
-                assert notice["free_runs_allowed"] and notice["reason"] is None
-            else:
-                # The existing run's forecast leaves usable Azure capacity.
-                assert notice["free_runs_allowed"]
+            assert notice["free_runs_allowed"] and notice["reason"] is None
     finally:
         process_mode.install(previous)
 
@@ -1108,7 +870,7 @@ async def test_goal_text_on_claude_sends_no_thinking_and_only_its_answer_budget(
         return httpx.Response(200, request=request, json=response)
 
     def azure(client: httpx.Client, request: httpx.Request, **kwargs: Any) -> httpx.Response:
-        raise AssertionError("goal text fell back to Azure")
+        raise AssertionError("goal text fell back to another provider")
 
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
     monkeypatch.setattr(httpx.Client, "send", azure)

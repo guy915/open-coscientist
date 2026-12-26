@@ -47,8 +47,7 @@ const MODEL_KEYS: Record<ModelTier, string> = {
 };
 const TIERS = Object.keys(MODEL_KEYS) as ModelTier[];
 
-// Providers must be accepted by the backend credential map. Azure needs
-// deployment configuration beyond one API key and is deliberately omitted.
+// Providers must be accepted by the backend credential map.
 export const BYOK_PROVIDERS = [
   'anthropic',
   'deepseek',

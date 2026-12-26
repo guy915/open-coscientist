@@ -142,9 +142,9 @@ def _queue_resume_workflow(
     expected_lifecycle_revision: int,
     acknowledge_interrupted: bool = False,
 ) -> ScientificTask:
-    before = _run_or_404(run_id)
+    _run_or_404(run_id)
     try:
-        admission = prepare_readmission(run_id, before.research_goal, before.config)
+        admission = prepare_readmission(run_id)
     except ProviderAdmissionError as error:
         raise HTTPException(503, str(error)) from error
     with db.transaction() as conn:
@@ -312,7 +312,7 @@ def _enqueue_workflow_and_maybe_launch_worker(
     run: RunRow, background: BackgroundTasks
 ) -> ScientificTask:
     try:
-        admission = prepare_readmission(run.id, run.research_goal, run.config)
+        admission = prepare_readmission(run.id)
     except ProviderAdmissionError as error:
         raise HTTPException(503, str(error)) from error
     with db.transaction() as conn:

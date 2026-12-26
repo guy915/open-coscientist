@@ -20,7 +20,7 @@ it('keeps the token out of storage and hides old spend on a failed refresh', asy
   );
   expect(getSpend).toHaveBeenCalledWith('private-token');
   expect(local).not.toHaveBeenCalled();
-  expect(screen.queryByText('Azure')).not.toBeInTheDocument();
+  expect(screen.queryByText('Claude API credit')).not.toBeInTheDocument();
   local.mockRestore();
 });
 
@@ -38,18 +38,6 @@ it('discards a reply after the operator changes the token', async () => {
   fireEvent.change(input, {target: {value: 'second'}});
   await act(async () => {
     finish({
-      azure: {
-        available: true,
-        today_eur: 1,
-        week_eur: 2,
-        total_spent_eur: 3,
-        reserved_eur: 4,
-        run_forecasts_eur: 5,
-        total_budget_eur: 100,
-        remaining_eur: 88,
-        burn_eur_per_day: 1,
-        days_at_current_rate: 88,
-      },
       anthropic: {
         available: true,
         cycle_spent_usd: 0,
@@ -62,6 +50,6 @@ it('discards a reply after the operator changes the token', async () => {
       cache_by_role: [],
     });
   });
-  expect(screen.queryByText('Azure')).not.toBeInTheDocument();
+  expect(screen.queryByText('Claude API credit')).not.toBeInTheDocument();
   expect(screen.getByRole('button', {name: 'Load spend'})).toBeEnabled();
 });

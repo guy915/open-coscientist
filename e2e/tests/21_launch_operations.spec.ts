@@ -198,7 +198,7 @@ test("credit notice has no invented reset and the operations page rejects a visi
       json: {
         reason: "credit_exhausted",
         message:
-          "Azure credit is unavailable. You can use your own key in Settings.",
+          "No model is available right now. You can use your own key in Settings.",
         resumes_at: null,
         paused: false,
         free_runs_allowed: false,
@@ -208,7 +208,7 @@ test("credit notice has no invented reset and the operations page rejects a visi
   );
   await page.goto("/operations");
   const notice = page.locator("#launch-availability-notice");
-  await expect(notice).toContainText("Azure credit is unavailable");
+  await expect(notice).toContainText("No model is available right now");
   await expect(notice.locator("time")).toHaveCount(0);
   await page.getByLabel("Operator token").fill("synthetic-invalid-token");
   await page.getByRole("button", { name: "Load control" }).click();

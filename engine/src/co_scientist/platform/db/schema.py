@@ -30,39 +30,6 @@ CREATE TABLE IF NOT EXISTS provider_token_reservations (
     host TEXT NOT NULL, tokens INTEGER NOT NULL, app INTEGER NOT NULL,
     used_tokens INTEGER
 );
-CREATE TABLE IF NOT EXISTS llm_spend (
-    id TEXT PRIMARY KEY, created_at REAL NOT NULL, model TEXT NOT NULL, role TEXT NOT NULL,
-    reserved_microeur INTEGER NOT NULL CHECK(reserved_microeur >= 0),
-    charged_microeur INTEGER NOT NULL
-        CHECK(charged_microeur >= 0 AND charged_microeur <= reserved_microeur),
-    input_bound INTEGER NOT NULL, output_bound INTEGER NOT NULL, rates TEXT NOT NULL,
-    settled INTEGER NOT NULL DEFAULT 0, prompt_tokens INTEGER, output_tokens INTEGER,
-    cached_tokens INTEGER, cache_write_tokens INTEGER, refused INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_llm_spend_created_at ON llm_spend(created_at);
-CREATE TABLE IF NOT EXISTS llm_spend_holds (reason TEXT PRIMARY KEY);
--- Only an operator creates a version; a store without one refuses Azure, so a
--- lost volume or a second process never starts again from a full allowance.
-CREATE TABLE IF NOT EXISTS llm_azure_allowance (
-    version INTEGER PRIMARY KEY AUTOINCREMENT, created_at REAL NOT NULL,
-    allowance_microeur INTEGER NOT NULL CHECK(allowance_microeur > 0),
-    expires_at REAL NOT NULL, cutoff_at REAL NOT NULL CHECK(cutoff_at < expires_at),
-    rates TEXT NOT NULL, basis TEXT NOT NULL,
-    holds_through INTEGER NOT NULL DEFAULT 0 CHECK(holds_through >= 0)
-);
-CREATE TRIGGER IF NOT EXISTS llm_azure_allowance_append_only
-    BEFORE UPDATE ON llm_azure_allowance
-    BEGIN SELECT RAISE(ABORT, 'Azure allowance history is append-only'); END;
-CREATE TRIGGER IF NOT EXISTS llm_azure_allowance_no_delete
-    BEFORE DELETE ON llm_azure_allowance
-    BEGIN SELECT RAISE(ABORT, 'Azure allowance history is append-only'); END;
-CREATE TRIGGER IF NOT EXISTS llm_spend_no_delete BEFORE DELETE ON llm_spend
-    BEGIN SELECT RAISE(ABORT, 'Spend ledger is append-only'); END;
-CREATE TRIGGER IF NOT EXISTS llm_spend_settles_once BEFORE UPDATE ON llm_spend
-    WHEN OLD.settled != 0 OR NEW.settled != 1 OR NEW.reserved_microeur != OLD.reserved_microeur
-    BEGIN SELECT RAISE(ABORT, 'Spend reservations settle once'); END;
-CREATE TRIGGER IF NOT EXISTS llm_spend_holds_no_delete BEFORE DELETE ON llm_spend_holds
-    BEGIN SELECT RAISE(ABORT, 'Spend holds need manual store repair'); END;
 CREATE TABLE IF NOT EXISTS anthropic_credit_cycles (
     start REAL PRIMARY KEY, end REAL NOT NULL
 );
@@ -80,6 +47,9 @@ CREATE TABLE IF NOT EXISTS anthropic_credit (
     refused INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_anthropic_credit_cycle ON anthropic_credit(cycle_start);
+-- azure_allowed and forecast_microeur are from the retired Azure credit; they
+-- stay zero. Stores from that time also keep its unused llm_spend,
+-- llm_spend_holds, llm_azure_allowance and llm_forecast_allocations tables.
 CREATE TABLE IF NOT EXISTS llm_routes (
     run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
     slot TEXT NOT NULL, azure_allowed INTEGER NOT NULL,
@@ -90,11 +60,6 @@ CREATE TABLE IF NOT EXISTS llm_route_blocks (
 );
 CREATE TABLE IF NOT EXISTS llm_free_calls (
     day INTEGER PRIMARY KEY, calls INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS llm_forecast_allocations (
-    receipt_id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL REFERENCES llm_routes(run_id) ON DELETE CASCADE,
-    converted_microeur INTEGER NOT NULL CHECK(converted_microeur >= 0)
 );
 CREATE TABLE IF NOT EXISTS run_call_admissions (
     run_id TEXT PRIMARY KEY, calls INTEGER NOT NULL, ceiling INTEGER NOT NULL
@@ -866,7 +831,6 @@ ADDED_COLUMNS = (
     ("run_credentials", "encrypted_supervisor_key", "TEXT"),
     ("run_credentials", "custom_models_json", "TEXT NOT NULL DEFAULT '{}'"),
     # NULL means not measured: unsettled, or settled before this column existed.
-    ("llm_spend", "refused", "INTEGER"),
     ("anthropic_credit", "refused", "INTEGER"),
     # Weighted free credits; rows written before weighting were Express (2).
     ("free_run_usage", "credits", "INTEGER NOT NULL DEFAULT 2"),

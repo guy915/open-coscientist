@@ -59,8 +59,8 @@ and [DEPLOYMENT.md](DEPLOYMENT.md) for authenticated hosting.
 
 The default free route is `openrouter/nvidia/nemotron-3.5-super-vl:free` with
 `OPENROUTER_API_KEY`. Operator Express calls use free OpenRouter, then the direct
-subscriber API credit, then Azure. Standard and higher tiers require BYOK.
-See [credit setup](azure-setup.md). Inspect `/status` for retrieval availability.
+subscriber API credit. Standard and higher tiers require BYOK.
+See [Anthropic credit](anthropic-credit.md). Inspect `/status` for retrieval availability.
 
 Missing keys never enable synthetic product answers. The retired
 `COSCIENTIST_FORCE_OFFLINE` flag has no effect. For a private test only, set

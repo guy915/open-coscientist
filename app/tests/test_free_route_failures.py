@@ -165,21 +165,10 @@ async def test_a_run_admitted_on_haiku_returns_to_the_free_route(
     assert _slot(path) == "openrouter"
 
 
-async def test_a_run_that_left_haiku_for_luna_still_tries_free_first(
-    path: str,
-    calls: _Calls,
-) -> None:
-    with transaction(path) as conn:
-        conn.execute("UPDATE llm_routes SET slot='azure'")
-    calls.free_error = LLMTimeoutError("deadline")
-    assert await calls() == "free+azure/gpt-6-luna-2026-09-22"
-
-
 async def test_the_only_provider_is_never_paused(
     calls: _Calls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY")
-    monkeypatch.delenv("AZURE_OPENAI_API_KEY")
     calls.free_error = LLMTimeoutError("deadline")
     for _ in range(5):
         with pytest.raises(ProviderAdmissionError):

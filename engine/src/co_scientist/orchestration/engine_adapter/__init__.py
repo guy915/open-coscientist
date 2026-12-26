@@ -5,9 +5,8 @@ import sys
 from typing import Any
 
 from co_scientist.core.config import any_provider_credential, byok_enabled, settings
-from co_scientist.core.exceptions import ProviderAdmissionError
+from co_scientist.core.exceptions import UNAVAILABLE, ProviderAdmissionError
 from co_scientist.platform.db import runs
-from co_scientist.platform.db.spend import UNAVAILABLE
 from co_scientist.platform.llm.process_mode import offline_mode, production_routing_enabled
 from co_scientist.platform.retrieval.connectors import (
     connectors_report as connectors_report,
