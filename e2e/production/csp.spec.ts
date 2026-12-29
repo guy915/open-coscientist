@@ -131,6 +131,15 @@ for (const theme of ["light", "dark"]) {
           page.getByRole("heading", { name: "Model spend", exact: true }),
         ).toBeVisible();
         const token = "synthetic-csp-operator-token";
+        const credit = {
+          available: true,
+          cycle_spent_usd: 0,
+          reserved_usd: 0,
+          grant_usd: 100,
+          remaining_credit_usd: 100,
+          usable_allowance_usd: 95,
+          reset_at: null,
+        };
         let spendRequests = 0;
         await page.route(`${API_URL}/api/spend`, async (route) => {
           spendRequests++;
@@ -140,15 +149,8 @@ for (const theme of ["light", "dark"]) {
             contentType: "application/json",
             headers: { "Cache-Control": "no-store" },
             json: {
-              anthropic: {
-                available: true,
-                cycle_spent_usd: 0,
-                reserved_usd: 0,
-                grant_usd: 100,
-                remaining_credit_usd: 100,
-                usable_allowance_usd: 95,
-                reset_at: null,
-              },
+              openai: credit,
+              anthropic: credit,
               cache_by_role: [],
             },
           });
@@ -158,9 +160,11 @@ for (const theme of ["light", "dark"]) {
         await page.getByLabel("Operator token").fill(token);
         expect(spendRequests).toBe(0);
         await load.click();
-        await expect(
-          page.getByRole("heading", { name: "Claude API credit", exact: true }),
-        ).toBeVisible();
+        for (const name of ["OpenAI API credit", "Claude API credit"]) {
+          await expect(
+            page.getByRole("heading", { name, exact: true }),
+          ).toBeVisible();
+        }
         expect(spendRequests).toBe(1);
         expect(
           await page.evaluate(() => [

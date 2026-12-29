@@ -1,5 +1,9 @@
 import {useRef, useState} from 'react';
-import {getSpend, type SpendSnapshot} from '@/shared/api/spend';
+import {
+  getSpend,
+  type ProviderCredit,
+  type SpendSnapshot,
+} from '@/shared/api/spend';
 import {Button, Card, TextField} from '@/shared/ui';
 
 function money(value: number | null, currency: 'USD') {
@@ -8,6 +12,32 @@ function money(value: number | null, currency: 'USD') {
     : new Intl.NumberFormat(undefined, {style: 'currency', currency}).format(
         value,
       );
+}
+
+function CreditCard({title, credit}: {title: string; credit: ProviderCredit}) {
+  return (
+    <Card size="panel">
+      <h2>{title}</h2>
+      <p>
+        Spent this cycle: {money(credit.cycle_spent_usd, 'USD')}. Remaining
+        credit after holds: {money(credit.remaining_credit_usd, 'USD')}.
+      </p>
+      <p>
+        Unknown usage: {money(credit.reserved_usd, 'USD')}. Usable before the
+        95% stop: {money(credit.usable_allowance_usd, 'USD')}.
+      </p>
+      <p>
+        Reset:{' '}
+        {credit.reset_at === null
+          ? 'Not configured'
+          : new Date(credit.reset_at * 1000).toLocaleString()}
+        . Slot {credit.available ? 'available' : 'unavailable'}.
+      </p>
+      <p className="text-cosci-muted">
+        This is the app's ledger. The provider's own balance can be lower.
+      </p>
+    </Card>
+  );
 }
 
 export function SpendView() {
@@ -36,7 +66,6 @@ export function SpendView() {
     }
   }
 
-  const claude = snapshot?.anthropic;
   return (
     <section className="mx-auto grid max-w-3xl gap-5 p-6 phone:p-4">
       <h1 className="m-0 text-2xl">Model spend</h1>
@@ -67,37 +96,19 @@ export function SpendView() {
         </p>
       </Card>
       {error && <p role="alert">{error}</p>}
-      {claude && (
-        <Card size="panel">
-          <h2>Claude API credit</h2>
-          <p>
-            Spent this cycle: {money(claude.cycle_spent_usd, 'USD')}. Remaining
-            credit after holds: {money(claude.remaining_credit_usd, 'USD')}.
-          </p>
-          <p>
-            Unknown usage: {money(claude.reserved_usd, 'USD')}. Usable before
-            the 95% stop: {money(claude.usable_allowance_usd, 'USD')}.
-          </p>
-          <p>
-            Reset:{' '}
-            {claude.reset_at === null
-              ? 'Not configured'
-              : new Date(claude.reset_at * 1000).toLocaleString()}
-            . Slot {claude.available ? 'available' : 'unavailable'}.
-          </p>
-          <p className="text-cosci-muted">
-            This is the app's ledger. Other Console usage can reduce the
-            provider balance.
-          </p>
-        </Card>
+      {snapshot && (
+        <>
+          <CreditCard title="OpenAI API credit" credit={snapshot.openai} />
+          <CreditCard title="Claude API credit" credit={snapshot.anthropic} />
+        </>
       )}
       {snapshot && snapshot.cache_by_role.length > 0 && (
         <Card size="panel">
           <h2>Cache usage by call type</h2>
           <ul className="grid gap-3 pl-5">
             {snapshot.cache_by_role.map(row => (
-              <li key={`${row.currency}:${row.role}`}>
-                {row.role} ({row.currency}): {row.calls} calls;{' '}
+              <li key={`${row.provider}:${row.role}`}>
+                {row.role} ({row.provider}): {row.calls} calls;{' '}
                 {row.prompt_tokens.toLocaleString()} prompt tokens;{' '}
                 {row.cache_read_tokens.toLocaleString()} read;{' '}
                 {row.cache_write_tokens.toLocaleString()} write;{' '}

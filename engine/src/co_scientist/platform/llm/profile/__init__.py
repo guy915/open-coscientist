@@ -7,6 +7,7 @@ from typing import Any, Final, TypedDict
 from co_scientist.core.byok_scope import CustomModelCapabilities, current_byok
 
 HAIKU: Final = "anthropic/claude-haiku-5-5"
+LUNA: Final = "openai/gpt-6-luna"
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,8 @@ class ModelPrice:
     completion_usd_per_million: float = 0.0
     cached_prompt_usd_per_million: float = 0.0
     cache_write_usd_per_million: float = 0.0
+    # A longer prompt moves the whole request to the long_context rates.
+    long_context_above: int = 0
     long_context: ModelPrice | None = None
 
 
@@ -60,6 +63,8 @@ class ModelProfile:
     max_completion_tokens: bool = False
     # Chat Completions refuses function calling on GPT-6 Sol and Astra.
     responses_api: bool = False
+    # Takes the role effort, "none" included, as Responses API reasoning.
+    responses_effort: bool = False
     min_temperature: float | None = None
     price: ModelPrice | None = None
     context_length: int | None = None
@@ -81,6 +86,7 @@ class Facts(TypedDict, total=False):
     fixed_sampling: bool
     max_completion_tokens: bool
     responses_api: bool
+    responses_effort: bool
     min_temperature: float | None
     price: ModelPrice | None
     context_length: int | None
@@ -254,13 +260,17 @@ ROUTES: Final[dict[str, Facts]] = {
     "openai/gpt-4o-mini": {"price": ModelPrice(0.15, 0.60)},
     "openai/gpt-6.1-sol": {"price": ModelPrice(2.00, 10.00)},
     "openai/gpt-6-astra": {"price": ModelPrice(10.00, 50.00)},
-    "openai/gpt-6-luna": {"price": ModelPrice(0.10, 0.50)},
+    LUNA: {
+        "price": ModelPrice(0.10, 0.50, 0.01, 0.125, 272_000, ModelPrice(0.20, 0.75, 0.02, 0.25)),
+        "responses_effort": True,
+        "context_length": 1_050_000,
+    },
     "anthropic/claude-sonnet-4-5": {"price": ModelPrice(3.00, 15.00)},
     "anthropic/claude-sonnet-5-5": {"price": ModelPrice(2.00, 10.00)},
     "anthropic/claude-opus-5-5": {"price": ModelPrice(4.00, 20.00)},
     "anthropic/claude-fable-5-1": {"price": ModelPrice(10.00, 50.00)},
-    "anthropic/claude-haiku-5-5": {
-        "price": ModelPrice(0.10, 0.50, 0.01, 0.125, ModelPrice(0.50, 2.50, 0.05, 0.625)),
+    HAIKU: {
+        "price": ModelPrice(0.10, 0.50, 0.01, 0.125, 100_000, ModelPrice(0.50, 2.50, 0.05, 0.625)),
         "reasons": True,
         "fixed_sampling": True,
         "json_schema": False,
@@ -389,16 +399,14 @@ def estimate_cost_usd(
     price = MODEL_PRICING.get(model_name)
     if price is None:
         return 0.0
-    if model_name == "anthropic/claude-haiku-5-5" and prompt_tokens > 100_000:
-        price = price.long_context or price
+    if price.long_context is not None and prompt_tokens > price.long_context_above:
+        price = price.long_context
     cached = 0
     if price.cached_prompt_usd_per_million:
         cached = max(0, min(cached_prompt_tokens, prompt_tokens))
     written = max(0, cache_write_tokens) if price.cache_write_usd_per_million else 0
-    # Claude's normalized prompt includes writes.
-    uncached = max(0, prompt_tokens - cached)
-    if model_name.startswith("anthropic/") and written:
-        uncached = max(0, uncached - written)
+    # Normalized prompts include cache writes.
+    uncached = max(0, prompt_tokens - cached - written)
     return (
         uncached / 1_000_000 * price.prompt_usd_per_million
         + cached / 1_000_000 * price.cached_prompt_usd_per_million

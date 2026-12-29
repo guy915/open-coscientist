@@ -19,12 +19,13 @@ from co_scientist.core.exceptions import (
     ProviderAdmissionError,
     ProviderCreditExhaustedError,
 )
-from co_scientist.platform.db.admission import ProviderReservation
-from co_scientist.platform.llm.admission.anthropic import (
+from co_scientist.platform.db.admission import ProviderReservation, release_provider_credit
+from co_scientist.platform.db.credit_ledger import CreditUnavailableError
+from co_scientist.platform.llm.admission.call_budget import record_provider_request
+from co_scientist.platform.llm.admission.credit import (
     mark_credit_exhausted,
     require_credit_available,
 )
-from co_scientist.platform.llm.admission.call_budget import record_provider_request
 from co_scientist.platform.llm.admission.free_policy import enforce_free_request
 from co_scientist.platform.llm.admission.service import (
     current_db_path,
@@ -35,12 +36,14 @@ from co_scientist.platform.llm.admission.switch import require_enabled
 from co_scientist.platform.llm.profile import model_profile
 from co_scientist.platform.llm.request.anthropic import (
     API_BASE,
-    AnthropicSlotUnavailableError,
     is_credit_error,
-    is_usage_limit,
     require_prompt_fits,
 )
-from co_scientist.platform.llm.request.backend import active_backend, is_azure_model
+from co_scientist.platform.llm.request.backend import (
+    active_backend,
+    is_authentication_error,
+    is_azure_model,
+)
 from co_scientist.platform.llm.request.cache import (
     HAIKU,
     apply_prompt_cache,
@@ -103,8 +106,8 @@ class _CompletionStream:
             self._finish(error)
             if self._receipt is not None and self._receipt.credit and is_credit_error(error):
                 self._call.answered()
-                mark_credit_exhausted(self._receipt.db_path, usage_limit=is_usage_limit(error))
-                raise AnthropicSlotUnavailableError("No model is available right now") from error
+                mark_credit_exhausted(self._receipt.db_path, self._receipt.credit)
+                raise CreditUnavailableError(UNAVAILABLE) from error
             if self._byok and is_credit_error(error):
                 self._call.answered()
                 raise ProviderCreditExhaustedError(
@@ -284,10 +287,8 @@ async def _input_tokens_bound(
         bound = await require_prompt_fits(completion_args, current_db_path())
     except BaseException as preflight_error:
         if is_credit_error(preflight_error):
-            mark_credit_exhausted(current_db_path(), usage_limit=is_usage_limit(preflight_error))
-            raise AnthropicSlotUnavailableError(
-                "No model is available right now"
-            ) from preflight_error
+            mark_credit_exhausted(current_db_path(), "anthropic")
+            raise CreditUnavailableError(UNAVAILABLE) from preflight_error
         raise
     completion_args["api_base"] = API_BASE
     return bound
@@ -331,7 +332,7 @@ async def _complete_physical(
             before_dispatch()
         require_enabled()
         if receipt is not None and receipt.credit:
-            require_credit_available(receipt.db_path, dispatch=True)
+            require_credit_available(receipt.db_path, receipt.credit, dispatch=True)
         span = start_request_span(model_name, completion_args)
         start = time.monotonic()
     except BaseException:
@@ -356,10 +357,16 @@ async def _complete_physical(
         _account_call(call, exc, zero_cost_admitted=zero_cost and not byok)
         record_completion_failure(model_name, exc, time.monotonic() - start)
         end_request_span(span, None, exc)
-        if receipt is not None and receipt.credit and is_credit_error(exc):
+        # A revoked key closes the slot like spent credit does.
+        if (
+            receipt is not None
+            and receipt.credit
+            and (is_credit_error(exc) or is_authentication_error(exc))
+        ):
             call.answered()
-            mark_credit_exhausted(receipt.db_path, usage_limit=is_usage_limit(exc))
-            raise AnthropicSlotUnavailableError("No model is available right now") from exc
+            release_provider_credit(receipt)
+            mark_credit_exhausted(receipt.db_path, receipt.credit)
+            raise CreditUnavailableError(UNAVAILABLE) from exc
         if byok and is_credit_error(exc):
             call.answered()
             raise ProviderCreditExhaustedError(

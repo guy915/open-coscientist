@@ -1,7 +1,7 @@
 # Prompt caching
 
 Transport uses the existing gateway. BYOK uses caller keys. Express operator
-order is free OpenRouter, then Haiku 5.5 Console credit. Durable credit
+order is free OpenRouter, then GPT-6 Luna or Haiku 5.5 on subscriber credit. Durable credit
 cooldown and slot selection are in place. Per-user limits stay.
 
 The prompt layer supplies a `CacheablePrompt` from `core/prompt_cache.py`: final rendered text and two
@@ -31,6 +31,12 @@ Above 100K input they are 0.50, 2.50, 0.05 and 0.625. The gateway uses five-minu
 one-hour writes are not selected. Raw Claude input, read and write buckets are separate.
 LiteLLM adds the latter two to prompt tokens; cost removes them before pricing each once.
 
+GPT-6 Luna uses OpenAI's automatic caching: one write at the end of the latest
+message, kept 30 minutes. Tool loops and chats read it back; sibling calls that share
+only the run evidence do not, because the pinned SDK drops explicit breakpoints.
+Its USD/M rates through 272K input are input 0.10, output 0.50, read 0.01 and write
+0.125; above it they are 0.20, 0.75, 0.02 and 0.25 for the whole request.
+
 Cache writes are an additional input charge. The credit ledger reserves and records
 them. Missing priced write usage keeps the full reservation. General usage records writes
 and uses each model's published read/write rates.
@@ -39,12 +45,12 @@ Private spans export numeric input, read and write counts plus a stable numeric 
 ID and refusal flag. Cache keys and prompt text are excluded. Usage aggregates include
 write and refusal counts. The SDK maps native refusal to content_filter; refused HTTP 200
 responses are counted and rejected even when they contain text. Streams retain the verdict
-across a later usage-only chunk. A refusal has no later operator slot; exhausted
-operator credit persists a cooldown until reset (`platform/llm/routing.py`). Unknown stream outcomes retain their
+across a later usage-only chunk. A refusal moves to the other paid slot; exhausted
+operator credit persists a one-hour cooldown (`platform/llm/routing.py`). Unknown stream outcomes retain their
 charge and do not replay at another provider.
 
-Console credit resets monthly. The low-credit error marks the operator slot unavailable
-until reset. A caller's exhausted BYOK key must not disable the shared
+Credit resets monthly. The low-credit error closes that provider's slot for an hour.
+A caller's exhausted BYOK key must not disable the shared
 slot. No measured refusal rate is available yet. The operator key goes in
 ANTHROPIC_API_KEY on the API service only; see [Anthropic credit](anthropic-credit.md).
 

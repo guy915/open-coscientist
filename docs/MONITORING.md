@@ -149,7 +149,7 @@ repeated notifications while unchanged. Filter all queries on
 For these absolute count/token triggers, use sampling **1.0**;
 sampled counts understate usage. The throttle trigger counts classified
 retries, not every upstream 429. Output burn is a spike warning to inspect
-the Anthropic Console usage page and durable provider-usage/reservation records, not a cost
+the OpenAI and Anthropic usage pages and durable provider-usage/reservation records, not a cost
 estimate or credit-exhaustion detector. Missing usage is unknown, never zero.
 UptimeRobot supplies the outage signal when the API cannot export spans.
 Do not add researcher content to telemetry to make a query possible.

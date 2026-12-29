@@ -11,7 +11,7 @@ from co_scientist.core.async_bridge import off_loop
 from co_scientist.core.exceptions import ProviderAdmissionError
 from co_scientist.platform.db import connect, current_time
 from co_scientist.platform.db.spend_view import spend_snapshot
-from co_scientist.platform.llm.admission.anthropic import cycle_bounds, require_credit_available
+from co_scientist.platform.llm.admission.credit import PAID_MODELS, cycle_bounds
 from co_scientist.platform.llm.routing import available_slots
 
 router = APIRouter(tags=["operations"])
@@ -45,17 +45,20 @@ def get_spend(request: Request, response: Response) -> dict[str, Any]:
         conn.execute("BEGIN")
         snapshot = spend_snapshot(
             conn,
-            now=now,
-            credit_microusd=_configured_money("ANTHROPIC_MONTHLY_CREDIT_USD", "100")
-            if start is not None
-            else None,
+            credit_microusd={
+                provider: _configured_money(f"{provider.upper()}_MONTHLY_CREDIT_USD", "100")
+                if start is not None
+                else None
+                for provider in PAID_MODELS
+            },
             cycle_start=start,
             cycle_end=end,
         )
         path = str(conn.execute("PRAGMA database_list").fetchone()[2])
     try:
-        require_credit_available(path)
-        snapshot["anthropic"]["available"] = "anthropic" in available_slots(path).slots
+        slots = available_slots(path).slots
     except ProviderAdmissionError:
-        snapshot["anthropic"]["available"] = False
+        slots = ()
+    for provider in PAID_MODELS:
+        snapshot[provider]["available"] = provider in slots
     return snapshot

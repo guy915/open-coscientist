@@ -9,7 +9,7 @@ from co_scientist.core.admission_windows import utc_day, utc_day_bounds
 from co_scientist.core.exceptions import UNAVAILABLE, ProviderAdmissionError
 from co_scientist.platform.db import connect, current_time, transaction
 
-Slot = Literal["openrouter", "anthropic"]
+Slot = Literal["openrouter", "openai", "anthropic"]
 
 
 # A block holds only for the free model that failed, so changing the default

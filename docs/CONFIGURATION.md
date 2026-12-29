@@ -146,7 +146,7 @@ the appropriate dotenv loader; they are not frontend build variables.
 | --- | --- |
 | `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Provider credentials; Gemini accepts either name. |
 | `LLM_ENABLED` | Global model admission; enabled by default. Any value other than `1` or `true` stops all model dispatch. |
-| `LLM_OPENROUTER_CALLS_PER_DAY`, `ANTHROPIC_MONTHLY_CREDIT_USD`, `ANTHROPIC_BILLING_RESET_DAY` | Operator-funded route allowances; defaults 1000 calls, USD 100 and day 7. See [Anthropic credit](anthropic-credit.md). |
+| `LLM_OPENROUTER_CALLS_PER_DAY`, `OPENAI_MONTHLY_CREDIT_USD`, `ANTHROPIC_MONTHLY_CREDIT_USD`, `ANTHROPIC_BILLING_RESET_DAY` | Operator-funded route allowances; defaults 1000 calls, USD 100 for each paid provider and day 7 for both. See [Subscriber API credit](anthropic-credit.md). |
 | `LLM_EFFORT_<ROLE>`, `LLM_WORKER_EFFORT`, `LLM_SUPERVISOR_EFFORT` | Role effort override wins over tier effort. Accepted efforts and role defaults are in [LLM roles](llm-roles.md). |
 | `COSCIENTIST_REQUIRE_FREE_MODELS` | Defaults off; restricts admissible models to the free catalog when enabled. |
 | `COSCIENTIST_LLM_TIMEOUT_SECONDS`, `COSCIENTIST_MCP_TOOL_TIMEOUT_SECONDS` | Bound provider calls and MCP tools; defaults and thinking-floor rules are in [Operations](OPERATIONS.md). |

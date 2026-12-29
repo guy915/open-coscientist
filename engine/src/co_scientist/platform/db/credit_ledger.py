@@ -2,22 +2,29 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from typing import Literal, cast
 
 from co_scientist.core.exceptions import ProviderAdmissionError
 
 UNAVAILABLE = "No model is available right now"
 
+PaidSlot = Literal["openai", "anthropic"]
+# The tables date from when Anthropic was the only paid provider, so they keep
+# its name, and its state row keeps the key "operator".
+STATE_KEYS: dict[PaidSlot, str] = {"openai": "openai", "anthropic": "operator"}
 
-class AnthropicCreditUnavailableError(ProviderAdmissionError):
+
+class CreditUnavailableError(ProviderAdmissionError):
     pass
 
 
-class AnthropicPromptTooLongError(AnthropicCreditUnavailableError):
+class PromptTooLongError(CreditUnavailableError):
     pass
 
 
 @dataclass(frozen=True)
 class CreditReservation:
+    provider: PaidSlot
     cycle_start: float
     cycle_end: float
     limit: int
@@ -30,6 +37,7 @@ class CreditReservation:
 
 @dataclass(frozen=True)
 class CreditRecord:
+    provider: PaidSlot
     input_bound: int
     output_bound: int
     settled: bool
@@ -40,7 +48,8 @@ def reserve_credit(
     conn: sqlite3.Connection, receipt: str, quote: CreditReservation, now: float
 ) -> None:
     blocked = conn.execute(
-        "SELECT disabled_until FROM anthropic_credit_state WHERE slot='operator'"
+        "SELECT disabled_until FROM anthropic_credit_state WHERE slot=?",
+        (STATE_KEYS[quote.provider],),
     ).fetchone()
     active = conn.execute(
         "SELECT start FROM anthropic_credit_cycles WHERE start<=? AND end>? ORDER BY start DESC",
@@ -54,27 +63,28 @@ def reserve_credit(
         or quote.input_bound <= 0
         or quote.output_bound <= 0
     ):
-        raise AnthropicCreditUnavailableError(UNAVAILABLE)
+        raise CreditUnavailableError(UNAVAILABLE)
     # Unknown calls may finish in a later grant; their full reserve survives
     # the reset rather than making a second allowance for the same call.
     charged = conn.execute(
         "SELECT COALESCE(SUM(charged_microusd),0) FROM anthropic_credit "
-        "WHERE cycle_start=? OR settled=0",
-        (quote.cycle_start,),
+        "WHERE provider=? AND (cycle_start=? OR settled=0)",
+        (quote.provider, quote.cycle_start),
     ).fetchone()[0]
     if charged + quote.amount > quote.limit:
-        raise AnthropicCreditUnavailableError(UNAVAILABLE)
+        raise CreditUnavailableError(UNAVAILABLE)
     conn.execute(
         "INSERT OR IGNORE INTO anthropic_credit_cycles (start,end) VALUES (?,?)",
         (quote.cycle_start, quote.cycle_end),
     )
     conn.execute(
         "INSERT INTO anthropic_credit "
-        "(id,cycle_start,created_at,role,reserved_microusd,charged_microusd,"
+        "(id,provider,cycle_start,created_at,role,reserved_microusd,charged_microusd,"
         "input_bound,output_bound,rates) "
-        "VALUES (?,?,?,?,?,?,?,?,?)",
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
         (
             receipt,
+            quote.provider,
             quote.cycle_start,
             now,
             quote.role,
@@ -87,20 +97,28 @@ def reserve_credit(
     )
 
 
-def disable_credit(conn: sqlite3.Connection, until: float) -> None:
+def disable_credit(conn: sqlite3.Connection, provider: PaidSlot, until: float) -> None:
     conn.execute(
-        "INSERT INTO anthropic_credit_state (slot,disabled_until) VALUES ('operator',?) "
+        "INSERT INTO anthropic_credit_state (slot,disabled_until) VALUES (?,?) "
         "ON CONFLICT(slot) DO UPDATE SET "
         "disabled_until=MAX(disabled_until,excluded.disabled_until)",
-        (until,),
+        (STATE_KEYS[provider], until),
     )
+
+
+def release_credit(conn: sqlite3.Connection, receipt: str) -> None:
+    """A provider that is out of credit did no work, so the call cost nothing."""
+    conn.execute("DELETE FROM anthropic_credit WHERE id=? AND settled=0", (receipt,))
 
 
 def credit_record(conn: sqlite3.Connection, receipt: str) -> CreditRecord | None:
     row = conn.execute(
-        "SELECT input_bound,output_bound,settled,rates FROM anthropic_credit WHERE id=?", (receipt,)
+        "SELECT provider,input_bound,output_bound,settled,rates FROM anthropic_credit WHERE id=?",
+        (receipt,),
     ).fetchone()
-    return CreditRecord(row[0], row[1], bool(row[2]), row[3]) if row else None
+    return (
+        CreditRecord(cast(PaidSlot, row[0]), row[1], row[2], bool(row[3]), row[4]) if row else None
+    )
 
 
 def settle_credit_amount(

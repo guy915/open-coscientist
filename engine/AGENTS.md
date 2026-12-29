@@ -174,8 +174,8 @@ These rules keep cost bounded; a change that breaks one multiplies spend.
   fallbacks under a free route.
 - **Defaults and routing.** `core/config.py::DEFAULT_MODEL` is a zero-priced
   OpenRouter route with free fallbacks for worker, supervisor, chat and semantic
-  safety. Operator-funded Express runs try free OpenRouter, then Anthropic
-  Haiku within its monthly credit, then fail with "No model is available right
+  safety. Operator-funded Express runs try free OpenRouter, then OpenAI
+  Luna or Anthropic Haiku, whichever has credit, then fail with "No model is available right
   now" (`routing.py`, `admission/`,
   [docs/anthropic-credit.md](../docs/anthropic-credit.md)). A failed or
   timed-out free call moves only that call on. Three free failures in a row pause the free route

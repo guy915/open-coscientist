@@ -26,6 +26,7 @@ def test_view_requires_operator_token_and_stays_readable_when_kill_switch_is_off
     assert "azure" not in reply.json()
     assert not reply.json()["anthropic"]["available"]
     assert reply.json()["anthropic"]["remaining_credit_usd"] == 100
+    assert not reply.json()["openai"]["available"]
 
 
 def test_current_credit_keeps_unknown_calls_from_earlier_cycles(isolated_db: str) -> None:
@@ -44,11 +45,12 @@ def test_current_credit_keeps_unknown_calls_from_earlier_cycles(isolated_db: str
             )
         result = spend_snapshot(
             conn,
-            now=101,
-            credit_microusd=100_000_000,
+            credit_microusd={"openai": 100_000_000, "anthropic": 100_000_000},
             cycle_start=100,
             cycle_end=200,
         )
+    # Anthropic's spend leaves OpenAI's credit alone.
+    assert result["openai"]["remaining_credit_usd"] == 100
     credit = result["anthropic"]
     assert credit["cycle_spent_usd"] == 2
     assert credit["reserved_usd"] == 3
@@ -76,8 +78,7 @@ def test_refusals_are_counted_per_role_beside_the_cost(isolated_db: str) -> None
             )
         result = spend_snapshot(
             conn,
-            now=101,
-            credit_microusd=None,
+            credit_microusd={"anthropic": None},
             cycle_start=100,
             cycle_end=200,
         )
