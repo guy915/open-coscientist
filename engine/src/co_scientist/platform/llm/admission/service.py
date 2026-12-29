@@ -15,8 +15,8 @@ from co_scientist.platform.db.admission import (
     reserve_provider,
     settle_provider,
 )
-from co_scientist.platform.db.anthropic_credit import credit_record, disable_credit
-from co_scientist.platform.llm.admission.anthropic import (
+from co_scientist.platform.db.credit_ledger import credit_record, disable_credit
+from co_scientist.platform.llm.admission.credit import (
     block_credit,
     credit_settlement,
     prepare_credit,
@@ -160,8 +160,8 @@ def settle_physical(
         settle_provider(receipt, total, credit_money, refused=refused)
     except Exception as error:
         if receipt.credit:
-            block_credit(receipt.db_path)
+            block_credit(receipt.db_path, receipt.credit)
             with contextlib.suppress(Exception), transaction(receipt.db_path, durable=True) as conn:
-                disable_credit(conn, float("inf"))
+                disable_credit(conn, receipt.credit, float("inf"))
             raise ProviderAdmissionError(UNAVAILABLE) from error
         raise

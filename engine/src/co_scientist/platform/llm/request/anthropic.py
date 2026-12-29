@@ -15,11 +15,11 @@ from litellm.llms.anthropic.chat.transformation import AnthropicConfig
 from litellm.types.llms.openai import AllMessageValues
 
 from co_scientist.core.exceptions import UNAVAILABLE
-from co_scientist.platform.db.anthropic_credit import (
-    AnthropicCreditUnavailableError,
-    AnthropicPromptTooLongError,
+from co_scientist.platform.db.credit_ledger import (
+    CreditUnavailableError,
+    PromptTooLongError,
 )
-from co_scientist.platform.llm.admission.anthropic import require_credit_available
+from co_scientist.platform.llm.admission.credit import require_credit_available
 from co_scientist.platform.llm.request.cache import HAIKU
 from co_scientist.platform.llm.roles import ROLE_DEFAULTS, current_call_policy
 
@@ -52,7 +52,7 @@ OUTPUT_LIMITS = {
 }
 
 
-class AnthropicSlotUnavailableError(AnthropicCreditUnavailableError):
+class AnthropicSlotUnavailableError(CreditUnavailableError):
     pass
 
 
@@ -109,7 +109,7 @@ def is_credit_error(error: BaseException) -> bool:
             detail = response.json().get("error") or {}
             if detail.get("type") == "billing_error":
                 return True
-            text = detail.get("message") or text
+            text = " ".join(str(detail.get(key)) for key in ("message", "type", "code"))
         except (ValueError, AttributeError):
             pass
     return (
@@ -121,16 +121,14 @@ def is_credit_error(error: BaseException) -> bool:
                 "credit balance is too low",
                 "insufficient credits",
                 "insufficient_quota",
+                "credit_balance_exhausted",
+                # OpenAI's organization, project and key limits.
+                "_spend_limit_exceeded",
+                "organization_usage_limit_exceeded",
             )
         )
         or _USAGE_LIMIT.search(text) is not None
     )
-
-
-def is_usage_limit(error: BaseException) -> bool:
-    """The console limit can be raised at any time, whatever reset it names."""
-    response = getattr(error, "response", None)
-    return _USAGE_LIMIT.search(f"{error} {getattr(response, 'text', '')}") is not None
 
 
 @functools.cache
@@ -142,7 +140,7 @@ def _tls_context() -> ssl.SSLContext:
 
 
 async def require_prompt_fits(request: dict[str, Any], path: str) -> int:
-    require_credit_available(path)
+    require_credit_available(path, "anthropic")
     key = os.getenv("ANTHROPIC_API_KEY")
     if not isinstance(key, str) or not key:
         raise AnthropicSlotUnavailableError(UNAVAILABLE)
@@ -161,7 +159,7 @@ async def require_prompt_fits(request: dict[str, Any], path: str) -> int:
         raise AnthropicSlotUnavailableError(UNAVAILABLE)
     # Haiku bills a longer prompt at five times the input rate.
     if count > INPUT_LIMIT:
-        raise AnthropicPromptTooLongError(UNAVAILABLE)
+        raise PromptTooLongError(UNAVAILABLE)
     return count
 
 

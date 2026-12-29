@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 from co_scientist.core.exceptions import ProviderAdmissionError
-from co_scientist.platform.db.anthropic_credit import (
+from co_scientist.platform.db.credit_ledger import (
     CreditReservation,
     credit_record,
     disable_credit,
     reserve_credit,
     settle_credit_amount,
 )
-from co_scientist.platform.llm.admission.anthropic import (
+from co_scientist.platform.llm.admission.credit import (
     credit_rates,
     credit_settlement,
     cycle_bounds,
@@ -82,7 +82,7 @@ def settle_credit(
 def test_price_change_does_not_reprice_an_admitted_call(
     credit_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from co_scientist.platform.llm.admission import anthropic
+    from co_scientist.platform.llm.admission import credit
 
     with sqlite3.connect(credit_path) as conn:
         reserve_credit(conn, "call", _quote(5_000), _time("2026-10-08"))
@@ -90,7 +90,7 @@ def test_price_change_does_not_reprice_an_admitted_call(
     def unexpected(*args: object) -> object:
         raise AssertionError("settlement must use saved prices")
 
-    monkeypatch.setattr(anthropic, "model_profile", unexpected)
+    monkeypatch.setattr(credit, "model_profile", unexpected)
     with sqlite3.connect(credit_path) as conn:
         settle_credit(conn, "call", prompt=2000, output=500, cached=900, written=1000)
         assert conn.execute("SELECT charged_microusd FROM anthropic_credit").fetchone()[0] == 394
@@ -108,13 +108,15 @@ def credit_path(tmp_path: Path) -> Path:
             "charged_microusd INTEGER NOT NULL, settled INTEGER NOT NULL DEFAULT 0,"
             "input_bound INTEGER NOT NULL, output_bound INTEGER NOT NULL,"
             "prompt_tokens INTEGER, output_tokens INTEGER, cached_tokens INTEGER,"
-            "cache_write_tokens INTEGER, rates TEXT NOT NULL, refused INTEGER);"
+            "cache_write_tokens INTEGER, rates TEXT NOT NULL, refused INTEGER,"
+            "provider TEXT NOT NULL DEFAULT 'anthropic');"
         )
     return path
 
 
 def _quote(amount: int) -> CreditReservation:
     return CreditReservation(
+        provider="anthropic",
         cycle_start=_time("2026-10-07"),
         cycle_end=_time("2026-11-07"),
         limit=95_000_000,
@@ -122,7 +124,7 @@ def _quote(amount: int) -> CreditReservation:
         role="claims",
         input_bound=100_000,
         output_bound=16_384,
-        rates=credit_rates(),
+        rates=credit_rates("anthropic"),
     )
 
 
@@ -170,7 +172,7 @@ def test_refusal_retains_billed_usage_and_missing_usage_keeps_reservation(
 
 def test_billing_cooldown_survives_restart_until_reset(credit_path: Path) -> None:
     with sqlite3.connect(credit_path) as conn:
-        disable_credit(conn, _time("2026-11-07"))
+        disable_credit(conn, "anthropic", _time("2026-11-07"))
     with sqlite3.connect(credit_path) as conn, pytest.raises(ProviderAdmissionError):
         reserve_credit(conn, "blocked", _quote(1), _time("2026-11-06T23:59:59"))
     next_cycle = CreditReservation(
@@ -228,5 +230,9 @@ def test_billing_cycles_use_utc_and_calendar_months(
 
 
 def test_long_price_boundary_and_thinking_are_charged_from_own_usage() -> None:
-    assert usage_cost(100_000, 1000, cached=0, written=0) == 10_500
-    assert usage_cost(100_001, 1000, cached=0, written=0) == 52_501
+    haiku = credit_rates("anthropic")
+    assert usage_cost(100_000, 1000, cached=0, written=0, rates=haiku) == 10_500
+    assert usage_cost(100_001, 1000, cached=0, written=0, rates=haiku) == 52_501
+    luna = credit_rates("openai")
+    assert usage_cost(272_000, 1000, cached=0, written=0, rates=luna) == 27_700
+    assert usage_cost(272_001, 1000, cached=0, written=0, rates=luna) == 55_151

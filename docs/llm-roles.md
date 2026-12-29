@@ -16,6 +16,7 @@ maps a reasoning call's effort to what each provider is sent:
 | Paid OpenRouter route | table effort (bills per token) | as above |
 | DeepSeek API | high, its lowest tier | thinking disabled |
 | Direct Haiku (operator credit) | adaptive thinking at effort low | thinking disabled |
+| GPT-6 Luna (operator credit or BYOK) | table effort | effort none |
 
 Haiku 5.5 accepts only adaptive or disabled thinking; effort sets how deep the
 adaptive thinking goes. A model whose profile has no reasoning switch is sent
@@ -38,7 +39,7 @@ accepted.
 
 Exact USD prices and model versions live in `platform/llm/profile/`.
 
-The subscriber API slot always uses low effort. Its output ceilings include
+The Anthropic credit slot always uses low effort. Its output ceilings include
 hidden thinking.
 
 Operator short roles have a 180-second deadline; overview, meta review and

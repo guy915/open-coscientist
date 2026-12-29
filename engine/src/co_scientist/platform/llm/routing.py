@@ -18,9 +18,9 @@ from co_scientist.core.exceptions import (
     ProviderAdmissionError,
 )
 from co_scientist.platform.db import Connection, connect
-from co_scientist.platform.db.anthropic_credit import (
-    AnthropicCreditUnavailableError,
-    AnthropicPromptTooLongError,
+from co_scientist.platform.db.credit_ledger import (
+    CreditUnavailableError,
+    PromptTooLongError,
 )
 from co_scientist.platform.db.llm_routes import (
     OpenRouterCapacityError,
@@ -30,7 +30,7 @@ from co_scientist.platform.db.llm_routes import (
     record_switch,
     route_for_run,
 )
-from co_scientist.platform.llm.admission.anthropic import require_credit_available
+from co_scientist.platform.llm.admission.credit import PAID_MODELS, open_paid_slots
 from co_scientist.platform.llm.admission.free_policy import free_models_required
 from co_scientist.platform.llm.admission.service import (
     current_db_path,
@@ -43,7 +43,7 @@ from co_scientist.platform.llm.failure_log import (
     log_provider_failure,
     rate_limit_reset,
 )
-from co_scientist.platform.llm.profile import HAIKU, is_free_route
+from co_scientist.platform.llm.profile import is_free_route
 from co_scientist.platform.llm.roles import current_call_policy
 
 logger = logging.getLogger(__name__)
@@ -114,12 +114,8 @@ def available_slots(path: str) -> RoutingAdmission:
     slots: list[Slot] = []
     if os.getenv("OPENROUTER_API_KEY") and free_available(path, free_call_ceiling()):
         slots.append("openrouter")
-    if not free_models_required() and os.getenv("ANTHROPIC_API_KEY"):
-        try:
-            require_credit_available(path)
-            slots.append("anthropic")
-        except ProviderAdmissionError:
-            pass
+    if not free_models_required():
+        slots.extend(open_paid_slots(path))
     return RoutingAdmission(tuple(slots))
 
 
@@ -288,8 +284,8 @@ class _InterviewRoutedStream:
             )
 
     def _failure(self, slot: Slot, model: str, error: Exception) -> tuple[str, bool] | None:
-        if isinstance(error, (AnthropicCreditUnavailableError, OpenRouterCapacityError)):
-            long = isinstance(error, AnthropicPromptTooLongError)
+        if isinstance(error, (CreditUnavailableError, OpenRouterCapacityError)):
+            long = isinstance(error, PromptTooLongError)
             reason = "long_context" if long else "credit_or_free_cap"
             _note_failure(self._path, slot, model, error, reason)
             return (reason, self._sticky and not long)
@@ -478,6 +474,14 @@ def _output_limited(response: Any) -> bool:
     )
 
 
+def _spent_output_cap(response: Any, args: dict[str, Any]) -> bool:
+    """The SDK reports an answer OpenAI cut off as finished; only its size
+    tells."""
+    cap = args.get("max_completion_tokens")
+    used = getattr(getattr(response, "usage", None), "completion_tokens", None)
+    return isinstance(cap, int) and isinstance(used, int) and used >= cap
+
+
 async def _buffer(response: Any, refused: Callable[[Any], bool]) -> tuple[Any, bool, bool]:
     chunks: list[Any] = []
     declined = False
@@ -639,7 +643,7 @@ def _model(slot: Slot, original: str) -> str:
             and original not in _RETIRED_ROUTES
             else DEFAULT_MODEL
         )
-    return HAIKU
+    return PAID_MODELS[slot]
 
 
 def _choices(scope: RoutingScope, path: str) -> tuple[Slot, ...]:
@@ -655,17 +659,15 @@ def _choices(scope: RoutingScope, path: str) -> tuple[Slot, ...]:
         raise ProviderAdmissionError(UNAVAILABLE)
     # A run stays on the paid provider it moved to, and returns to the free
     # route whenever that is available: a failed free call moves only itself.
-    if route.slot != "openrouter" and route.slot in choices:
-        free = tuple(slot for slot in choices if slot == "openrouter")
-        choices = free + choices[choices.index(route.slot) :]
-    return choices
+    return tuple(sorted(choices, key=lambda slot: (slot != "openrouter", slot != route.slot)))
 
 
 async def _read_response(
     response: Any, args: dict[str, Any], slot: Slot, refused: Callable[[Any], bool]
 ) -> tuple[Any, bool, bool]:
-    if not args.get("stream") or slot != "anthropic":
-        return response, refused(response), _output_limited(response)
+    if not args.get("stream") or slot == "openrouter":
+        limited = _output_limited(response) or _spent_output_cap(response, args)
+        return response, refused(response), limited
     try:
         return await asyncio.wait_for(
             _buffer(response, refused), timeout=float(args.get("timeout", 600))
@@ -765,14 +767,14 @@ async def routed_completion(
                     sticky=sticky,
                     role=current_call_policy().role,
                 )
-            if declined or (limited and slot == "anthropic"):
+            if declined or (limited and slot != "openrouter"):
                 previous, reason, sticky = slot, "refusal" if declined else "output_cap", False
                 _note_declined(slot, str(args["model"]), reason)
                 continue
             _note_answer(path, slot, args)
             return response
-        except (AnthropicCreditUnavailableError, OpenRouterCapacityError) as error:
-            long = isinstance(error, AnthropicPromptTooLongError)
+        except (CreditUnavailableError, OpenRouterCapacityError) as error:
+            long = isinstance(error, PromptTooLongError)
             previous, reason = slot, "long_context" if long else "credit_or_free_cap"
             sticky = sticky and not long
             _note_failure(path, slot, str(args["model"]), error, reason)

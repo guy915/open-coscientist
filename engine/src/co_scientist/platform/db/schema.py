@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS provider_token_reservations (
     host TEXT NOT NULL, tokens INTEGER NOT NULL, app INTEGER NOT NULL,
     used_tokens INTEGER
 );
+-- The credit of every paid provider; the name is from when there was one.
 CREATE TABLE IF NOT EXISTS anthropic_credit_cycles (
     start REAL PRIMARY KEY, end REAL NOT NULL
 );
@@ -44,7 +45,8 @@ CREATE TABLE IF NOT EXISTS anthropic_credit (
     settled INTEGER NOT NULL DEFAULT 0, input_bound INTEGER NOT NULL, output_bound INTEGER NOT NULL,
     rates TEXT NOT NULL,
     prompt_tokens INTEGER, output_tokens INTEGER, cached_tokens INTEGER, cache_write_tokens INTEGER,
-    refused INTEGER
+    refused INTEGER,
+    provider TEXT NOT NULL DEFAULT 'anthropic'
 );
 CREATE INDEX IF NOT EXISTS idx_anthropic_credit_cycle ON anthropic_credit(cycle_start);
 -- azure_allowed and forecast_microeur are from the retired Azure credit; they
@@ -832,6 +834,8 @@ ADDED_COLUMNS = (
     ("run_credentials", "custom_models_json", "TEXT NOT NULL DEFAULT '{}'"),
     # NULL means not measured: unsettled, or settled before this column existed.
     ("anthropic_credit", "refused", "INTEGER"),
+    # Rows written before OpenAI credit were all Anthropic's.
+    ("anthropic_credit", "provider", "TEXT NOT NULL DEFAULT 'anthropic'"),
     # Weighted free credits; rows written before weighting were Express (2).
     ("free_run_usage", "credits", "INTEGER NOT NULL DEFAULT 2"),
     # NULL marks a block from before blocks kept their cause; those blocks

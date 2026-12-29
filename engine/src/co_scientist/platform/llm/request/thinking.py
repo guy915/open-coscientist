@@ -252,6 +252,22 @@ def _apply_thinking_args(
     )
 
 
+def _apply_responses_effort(completion_args: dict[str, Any], model_name: str) -> None:
+    """The pinned SDK does not know this model reasons and drops
+    ``reasoning_effort``; only extra_body reaches the provider.
+    """
+    policy = current_call_policy()
+    reasoning = {"effort": wire_effort(model_name) if policy.enable_thinking else "none"}
+    if completion_args.get("stream") and policy.role == "interview" and policy.enable_thinking:
+        reasoning["summary"] = "auto"
+    completion_args["extra_body"] = {
+        **(completion_args.get("extra_body") or {}),
+        "reasoning": reasoning,
+        # OpenAI otherwise keeps every Responses API answer for 30 days.
+        "store": False,
+    }
+
+
 def apply_provider_constraints(completion_args: dict[str, Any], model_name: str) -> None:
     """Every physical call passes here, so engine and app requests share the
     provider's wire rules.
@@ -284,6 +300,8 @@ def apply_provider_constraints(completion_args: dict[str, Any], model_name: str)
             completion_args.pop("max_completion_tokens", completion_args.get("max_tokens", 0)),
             output_limit(),
         )
+    if profile.responses_effort:
+        _apply_responses_effort(completion_args, model_name)
     if profile.fixed_sampling:
         completion_args.pop("temperature", None)
         completion_args.pop("top_p", None)

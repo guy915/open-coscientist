@@ -17,7 +17,7 @@ Pause new runs, continuations and chat replies first when an incident threatens 
 
 ## Operator credit spent faster than planned / credit exhausted
 
-- **Signal:** The private spend view (`/api/spend`), the Anthropic Console usage page and durable reservation records; Honeycomb output-burn warning is a usage signal, not a currency quote.
+- **Signal:** The private spend view (`/api/spend`), the OpenAI and Anthropic usage pages and durable reservation records; Honeycomb output-burn warning is a usage signal, not a currency quote.
 - **First action:** Pause admission. Drain cooperatively if continued paid dispatch would exceed the agreed credit. Inspect committed plus reserved/unknown spend and the cycle reset.
 - **Rollback and recovery:** Return to an approved available free-only configuration or the last reviewed credit policy; never raise the credit to clear an incident. Preserve the ledger and unknown outcomes. Resume only with an approved remaining allowance; publish no refill time unless Owner confirms it.
 - **Who:** Owner.

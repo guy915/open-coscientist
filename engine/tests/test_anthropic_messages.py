@@ -12,11 +12,11 @@ import pytest
 
 from co_scientist.core.exceptions import ProviderAdmissionError
 from co_scientist.platform.db import connect
-from co_scientist.platform.db.anthropic_credit import (
-    AnthropicCreditUnavailableError,
-    AnthropicPromptTooLongError,
+from co_scientist.platform.db.credit_ledger import (
+    CreditUnavailableError,
+    PromptTooLongError,
 )
-from co_scientist.platform.llm.admission.anthropic import credit_config
+from co_scientist.platform.llm.admission.credit import credit_config
 from co_scientist.platform.llm.admission.service import scoped_client
 from co_scientist.platform.llm.request.anthropic import (
     AnthropicSlotUnavailableError,
@@ -108,7 +108,7 @@ async def test_own_token_count_checks_cap_before_any_message_is_sent(
         if accepted:
             await complete_request(_request(), HAIKU, byok=False, timeout_seconds=5)
         else:
-            with pytest.raises(AnthropicPromptTooLongError):
+            with pytest.raises(PromptTooLongError):
                 await complete_request(_request(), HAIKU, byok=False, timeout_seconds=5)
     assert all(request.url.host == "api.anthropic.com" for request in sent)
     assert sum(request.url.path.endswith("/messages") for request in sent) == int(accepted)
@@ -133,7 +133,7 @@ async def test_95_percent_stops_before_even_the_free_count_endpoint(
 
     with scoped_client("owner", db_path=credit):
         reserve_physical(_request())
-    config = credit_config()
+    config = credit_config("anthropic")
     with connect(credit) as conn:
         conn.execute(
             "UPDATE anthropic_credit SET charged_microusd=?,reserved_microusd=?",
@@ -205,7 +205,7 @@ async def test_a_console_usage_limit_closes_the_slot_for_an_hour(
     before = time.time()
     with scoped_client("owner", db_path=credit):
         for _ in range(2):
-            with pytest.raises(AnthropicCreditUnavailableError):
+            with pytest.raises(CreditUnavailableError):
                 await complete_request(_request(), HAIKU, byok=False, timeout_seconds=5)
     assert sent == ["/v1/messages/count_tokens"]
     with connect(credit) as conn:
@@ -239,8 +239,9 @@ async def test_real_sdk_exhaustion_has_no_retry_and_persists_operator_cooldown(
         )
 
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    before = time.time()
     with scoped_client("owner", db_path=credit):
-        with pytest.raises(AnthropicSlotUnavailableError):
+        with pytest.raises(CreditUnavailableError):
             await complete_request(_request(), HAIKU, byok=False, timeout_seconds=5)
         with pytest.raises(ProviderAdmissionError):
             await complete_request(_request(), HAIKU, byok=False, timeout_seconds=5)
@@ -249,8 +250,10 @@ async def test_real_sdk_exhaustion_has_no_retry_and_persists_operator_cooldown(
         row = conn.execute(
             "SELECT disabled_until FROM anthropic_credit_state WHERE slot='operator'"
         ).fetchone()
-        assert row[0] == credit_config().cycle_end
-        assert conn.execute("SELECT settled FROM anthropic_credit").fetchone()[0] == 0
+        # New credit can arrive any day, so the slot is asked again in an hour.
+        assert before < row[0] <= before + 3660
+        # A refused call cost nothing and holds nothing back.
+        assert conn.execute("SELECT COUNT(*) FROM anthropic_credit").fetchone()[0] == 0
 
 
 async def test_caller_billing_error_does_not_disable_operator_credit(

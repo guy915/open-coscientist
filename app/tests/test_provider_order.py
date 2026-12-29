@@ -436,14 +436,14 @@ async def test_interview_midstream_provider_quota_does_not_fall_back_after_visib
     path: str, providers: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from co_scientist.core.exceptions import ProviderAdmissionError
-    from co_scientist.platform.db.anthropic_credit import AnthropicCreditUnavailableError
+    from co_scientist.platform.db.credit_ledger import CreditUnavailableError
 
     _interview_route(path)
     calls: list[str] = []
 
     async def interrupted() -> Any:
         yield _stream_chunk(content="partial answer")
-        raise AnthropicCreditUnavailableError("provider quota exhausted")
+        raise CreditUnavailableError("provider quota exhausted")
 
     async def dispatch(args: dict[str, Any], model: str) -> Any:
         calls.append(model)
@@ -669,7 +669,8 @@ async def test_exhausted_slot_skips_immediately_and_stays_disabled_on_next_call(
     assert sent == ["/v1/messages/count_tokens", "/v1/messages"]
     with connect(path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM anthropic_credit_state").fetchone()[0] == 1
-        assert conn.execute("SELECT settled FROM anthropic_credit").fetchone()[0] == 0
+        # The refused call cost nothing and holds nothing back.
+        assert conn.execute("SELECT COUNT(*) FROM anthropic_credit").fetchone()[0] == 0
 
 
 async def test_long_prompt_fails_one_call_and_the_next_returns_to_haiku(
@@ -724,7 +725,7 @@ async def test_native_claude_capacity_limits_keep_low_effort_and_stop_the_call(
     path: str, providers: str, monkeypatch: pytest.MonkeyPatch, cause: str
 ) -> None:
     from co_scientist.core.config import DEFAULT_MODEL
-    from co_scientist.platform.llm.admission.anthropic import credit_config, credit_rates
+    from co_scientist.platform.llm.admission.credit import credit_config, credit_rates
     from co_scientist.platform.llm.admission.service import scoped_client
     from co_scientist.platform.llm.request.backend import LitellmBackend, using_backend
     from co_scientist.platform.llm.request.transport import complete_request
@@ -732,7 +733,7 @@ async def test_native_claude_capacity_limits_keep_low_effort_and_stop_the_call(
 
     monkeypatch.delenv("OPENROUTER_API_KEY")
     if cause == "credit_cap":
-        config = credit_config()
+        config = credit_config("anthropic")
         with transaction(path) as conn:
             conn.execute(
                 "INSERT INTO anthropic_credit "
@@ -745,7 +746,7 @@ async def test_native_claude_capacity_limits_keep_low_effort_and_stop_the_call(
                     "worker",
                     config.limit,
                     config.limit,
-                    credit_rates(),
+                    credit_rates("anthropic"),
                 ),
             )
     sent: list[str] = []
@@ -1126,10 +1127,10 @@ def test_losing_the_paid_provider_ends_a_pause_but_not_a_quota_block(
     path: str, providers: str, reason: str, free: bool
 ) -> None:
     from co_scientist.platform.db.llm_routes import exhaust_free_routes
-    from co_scientist.platform.llm.admission.anthropic import mark_credit_exhausted
+    from co_scientist.platform.llm.admission.credit import mark_credit_exhausted
 
     exhaust_free_routes(path, reason=reason)
-    mark_credit_exhausted(path, usage_limit=True)
+    mark_credit_exhausted(path, "anthropic")
     assert free_available(path, 10) is free
 
 

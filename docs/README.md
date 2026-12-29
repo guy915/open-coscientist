@@ -17,7 +17,7 @@
 | [Launch control](LAUNCH-CONTROL.md) | Operator pause, drain and visitor notice |
 | [Incidents](INCIDENTS.md) | Incident playbooks |
 | [Restore drill](RESTORE-DRILL.md) | Local Litestream backup and restore check |
-| [Anthropic credit](anthropic-credit.md) | Subscriber credit, monthly admission and settlement |
+| [Subscriber API credit](anthropic-credit.md) | OpenAI and Anthropic credit: which one pays, monthly admission and settlement |
 | [Model call roles](llm-roles.md) | Reasoning policy, output bounds and provider dispatch |
 | [Prompt caching](llm-caching.md) | Cache boundaries, provider accounting and measurement limits |
 | [Evaluations](../evaluations/README.md) | Offline harness and live benchmark |

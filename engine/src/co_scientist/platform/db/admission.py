@@ -9,8 +9,10 @@ from dataclasses import dataclass
 from co_scientist.core.admission_windows import UTC_DAY_SECONDS, utc_day
 from co_scientist.core.exceptions import DailyProviderAdmissionError, ProviderAdmissionError
 from co_scientist.platform.db import connect, current_time, default_db_path, transaction
-from co_scientist.platform.db.anthropic_credit import (
+from co_scientist.platform.db.credit_ledger import (
     CreditReservation,
+    PaidSlot,
+    release_credit,
     reserve_credit,
     settle_credit_amount,
 )
@@ -23,7 +25,7 @@ UNKNOWN_HOST = "unknown"
 class ProviderReservation:
     id: str
     db_path: str
-    credit: bool = False
+    credit: PaidSlot | None = None
 
 
 def connecting_host(host: str | None) -> str:
@@ -157,7 +159,7 @@ def reserve_provider(
     receipt = ProviderReservation(
         uuid.uuid4().hex,
         db_path or default_db_path() or "./coscientist.db",
-        credit is not None,
+        credit.provider if credit is not None else None,
     )
     ceilings = (
         (
@@ -206,6 +208,11 @@ def reserve_provider(
     return receipt
 
 
+def release_provider_credit(receipt: ProviderReservation) -> None:
+    with transaction(receipt.db_path, durable=True) as conn:
+        release_credit(conn, receipt.id)
+
+
 def settle_provider(
     receipt: ProviderReservation,
     used_tokens: int,
@@ -213,7 +220,7 @@ def settle_provider(
     *,
     refused: bool | None = None,
 ) -> None:
-    with transaction(receipt.db_path, durable=receipt.credit) as conn:
+    with transaction(receipt.db_path, durable=receipt.credit is not None) as conn:
         if credit_money is not None:
             charged, prompt, output, cached, written = credit_money
             settle_credit_amount(
