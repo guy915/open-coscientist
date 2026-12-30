@@ -79,3 +79,17 @@ def test_litestream_owns_checkpoints_while_serving(
         db.checkpoint_wal(isolated_db)
         assert wal.stat().st_size == before > 0
         assert conn.execute("SELECT value FROM checkpoint_probe").fetchone()[0] == "retained"
+
+
+def test_the_last_connection_keeps_the_wal_for_a_paused_litestream(
+    monkeypatch: pytest.MonkeyPatch, isolated_db: str
+) -> None:
+    monkeypatch.setenv("COSCIENTIST_LITESTREAM_ACTIVE", "1")
+    with db.connect(isolated_db) as conn:
+        conn.execute("CREATE TABLE close_probe (value TEXT)")
+        conn.execute("INSERT INTO close_probe VALUES ('retained')")
+    wal = Path(isolated_db + "-wal")
+    before = wal.read_bytes()
+    with db.connect(isolated_db) as conn:
+        assert conn.execute("SELECT value FROM close_probe").fetchone()[0] == "retained"
+    assert wal.read_bytes() == before != b""

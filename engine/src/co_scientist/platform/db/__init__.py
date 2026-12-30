@@ -57,6 +57,10 @@ def _open_raw_connection(db_path: str) -> sqlite3.Connection:
     conn.execute("PRAGMA secure_delete=ON")
     if os.getenv("COSCIENTIST_LITESTREAM_ACTIVE") == "1":
         conn.execute("PRAGMA wal_autocheckpoint=0")
+        # The last connection to close also checkpoints and deletes the WAL.
+        # While Litestream is paused or restarting, that breaks its position
+        # and makes it upload the whole database again.
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
     return conn
 
 

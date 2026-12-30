@@ -177,8 +177,16 @@ data directory has none, and fails closed on a network or corrupt-backup error r
 than starting empty. While Litestream runs, the API disables SQLite's
 automatic and shutdown checkpoints and the config keeps the WAL high-water
 mark (`truncate-page-n: 0`), because Litestream owns checkpointing and a
-truncating checkpoint can stall serving writers. Replication does not replace
-tested restores ([backup and restore](LAUNCH.md#backup-and-restore)).
+truncating checkpoint can stall serving writers. App connections also keep the
+WAL when the last one closes (`SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`). SQLite would
+otherwise delete it while Litestream is paused or restarting, and Litestream
+would upload the whole database again. Replication does not replace tested
+restores ([backup and restore](LAUNCH.md#backup-and-restore)).
+
+R2 bills uploads and lists as Class A operations, with 1 million free a month.
+Anything that writes to the database on a timer therefore costs requests all
+day. Keep Litestream at 0.5.21 or later: older releases list the bucket about
+600 times an hour even when the database is idle.
 
 The entrypoint starts the API under `platform/db/backup_service.py`. The
 supervisor runs `litestream replicate`. When the database file exists, and
