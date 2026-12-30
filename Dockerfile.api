@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Production bakes engine source at build time; local compose installs its mounted checkout at startup.
 # Digest pins keep base images reproducible.
-FROM litestream/litestream:0.5.17-scratch@sha256:f757c70d070ac278d45b8847d31a54ab2de24de5e77b09018c642eca263e3967 AS litestream
+FROM litestream/litestream:0.5.21-scratch@sha256:1d27972093a7f6c0f2ca2f0af051b22520f8dcc7322cc84014776a3d0cdb9575 AS litestream
 
 FROM python:3.12-slim@sha256:646fb0bca3dd3ea1bcc6feb72c17ed16eed6e10cffc732fcc1478bd3e7f02d7b
 

@@ -727,7 +727,7 @@ Optional R2 backups require `LITESTREAM_R2_BUCKET`, `LITESTREAM_R2_ENDPOINT`,
 `LITESTREAM_R2_ACCESS_KEY_ID`, `LITESTREAM_R2_SECRET_ACCESS_KEY` and a fresh
 `LITESTREAM_R2_PATH` per deployment. `LITESTREAM_CONFIG` defaults to
 `/etc/litestream.yml`; `COSCIENTIST_LITESTREAM_ACTIVE` is entrypoint-owned.
-Litestream0.5.17 keeps restore anchors and last level files, so its default
+Litestream 0.5.21 keeps restore anchors and last level files, so its default
 24-hour snapshot retention is not a deadline for all old user data. Unchanged
 database positions skip duplicate snapshots. An object lifecycle alone can
 expire an idle database’s only restore base; pair expiry with a refreshed,

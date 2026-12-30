@@ -7,12 +7,12 @@ loopback. It never opens an existing database or an R2 replica.
 
 ## Procedure
 
-Run `make setup` with Bun 1.3.14 first. Obtain Litestream **0.5.17**, the
+Run `make setup` with Bun 1.3.14 first. Obtain Litestream **0.5.21**, the
 version pinned in `Dockerfile.api`, for your host from the
-[release](https://github.com/benbjohnson/litestream/releases/tag/v0.5.17).
+[release](https://github.com/benbjohnson/litestream/releases/tag/v0.5.21).
 Verify its archive against the release's `checksums.txt` before extracting.
 The Linux x86_64 archive used for this drill has SHA-256
-`cfb371176d164437ae869f8351cfde49bd1804ae71c61923f75c9cba9c9c006d`.
+`c6bf22d41d4d33a1b7bdcab72babba74f412d20b3404ac4079dd32902c914cb6`.
 
 From the repository root, with the absolute path to that binary:
 
@@ -77,6 +77,11 @@ release before replacing any store; see
 matching encryption key private. Stop all writers for actual replacement,
 retain the old database and sidecars together, never pair a restored DB
 with another snapshot's WAL/SHM, and restart exactly one API writer.
+
+On 30 December 2026 the same procedure exited **0** with Litestream 0.5.21:
+restore took **0.034 seconds**, restore through healthy API **4.412 seconds**
+and the idle refresh verified in **0.075 seconds**. A local S3 test also moved
+one database from 0.5.17 to 0.5.21 and back; both restored with integrity `ok`.
 
 ### Daily idle-backup proof
 
