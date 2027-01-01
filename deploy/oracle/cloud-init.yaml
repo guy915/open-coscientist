@@ -1,6 +1,6 @@
 #cloud-config
 # Production API + MCP host: one Oracle Cloud Always Free Arm VM
-# (VM.Standard.A1.Flex, 4 OCPU / 24 GB, 200 GB boot volume, Ubuntu 24.04).
+# (VM.Standard.A1.Flex, 2 OCPU / 12 GB, 200 GB boot volume, Ubuntu 24.04).
 # Paste as cloud-init user data at instance creation; docs/DEPLOYMENT.md has
 # the secret files to add afterwards and the operating procedures.
 package_update: true
@@ -114,12 +114,12 @@ write_files:
   - path: /etc/systemd/system/oracle-idle-ballast.service
     content: |
       [Unit]
-      Description=Hold 6 GB in /dev/shm so memory use stays above Oracle's 20% idle-reclaim line
+      Description=Hold 3 GB in /dev/shm so memory use stays above Oracle's 20% idle-reclaim line
       After=local-fs.target
       [Service]
       Type=oneshot
       RemainAfterExit=yes
-      ExecStart=/bin/sh -c 'head -c 6000M /dev/zero > /dev/shm/oracle-idle-ballast'
+      ExecStart=/bin/sh -c 'head -c 3000M /dev/zero > /dev/shm/oracle-idle-ballast'
       ExecStop=/bin/rm -f /dev/shm/oracle-idle-ballast
       [Install]
       WantedBy=multi-user.target

@@ -22,7 +22,7 @@ intended environment back before relying on any value below.
 | MCP server | same VM, Compose service `mcp` | Compose network only, port 8888 |
 
 The frontend uses `wrangler.jsonc`. The API and MCP run with Docker Compose on
-one Oracle Cloud Always Free Arm VM (`VM.Standard.A1.Flex`, 4 OCPU, 24 GB,
+one Oracle Cloud Always Free Arm VM (`VM.Standard.A1.Flex`, 2 OCPU, 12 GB,
 200 GB boot volume, Ubuntu 24.04, region `eu-amsterdam-1`), with exactly one
 API container. [`deploy/oracle/cloud-init.yaml`](../deploy/oracle/cloud-init.yaml)
 is the whole host setup: packages, the Compose file, the deploy timer and the
@@ -81,9 +81,16 @@ change will recreate the API container.
 container; Docker `live-restore`, so a Docker package update does not restart
 the containers; `vm.swappiness=10` with a 2 GB swap file; journald capped at
 200 MB; unattended security upgrades. `oracle-idle-ballast.service` holds
-6 GB in `/dev/shm`: Oracle reclaims Always Free instances whose CPU, network
+3 GB in `/dev/shm`: Oracle reclaims Always Free instances whose CPU, network
 and memory all stay under 20% for seven days, and this keeps memory above that
 line. Size it to about a quarter of the VM's memory if the shape changes.
+
+**Free-tier limits.** Oracle's Always Free allowance for Arm VMs is 2 OCPU and
+12 GB in total. Oracle disables an account's Arm VMs when they exceed it after
+the free trial, and deletes them 30 days later, so do not enlarge the VM
+without a paid account. Since the trial ended on 31 December 2026 the VM's
+network has measured about 50 Mbit/s in both directions. A full backup
+snapshot (about 400 MB) then takes about three minutes to upload.
 
 **Generated programs.** The API container has
 `security_opt: writable-cgroups=true` (Docker 28+) and
