@@ -100,7 +100,7 @@ verifies a full snapshot at startup and every 24 hours. Only the replication
 daemon is stopped during each bounded refresh; API writers keep serving.
 The supervisor never runs two Litestream writers or holds an application
 write transaction across replication, restore or integrity checking. Each
-command has a 120-second timeout. Verification uses a private temporary
+command has a 10-minute timeout. Verification uses a private temporary
 directory on the database volume and removes its copy and sidecars.
 
 A failure preserves the last verified timestamp, records sanitized metadata,
