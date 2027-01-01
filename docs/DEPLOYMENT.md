@@ -73,7 +73,8 @@ every two minutes. When `origin/main` has moved it resets the checkout, pulls
 `cloudflared`, builds both images while the old containers keep serving, then,
 if the API image changed, drains the running API through the quiesce barrier
 below (from inside the container, at most 15 minutes) and runs
-`docker compose up -d`. `coscientist-deploy --force` rebuilds without a new
+`docker compose up -d`. The builds leave out provenance attestations, so a
+merge that changes nothing in an image keeps its ID and restarts nothing. `coscientist-deploy --force` rebuilds without a new
 commit. Stop the timer before editing the env files, and drain first when a
 change will recreate the API container.
 
