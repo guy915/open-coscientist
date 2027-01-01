@@ -19,7 +19,10 @@ from typing import Any
 
 INTERVAL_SECONDS = 24 * 60 * 60
 RETRY_SECONDS = 60 * 60
-COMMAND_TIMEOUT_SECONDS = 120
+# A full snapshot took 25 s on the VM in December 2026 and over 120 s in January
+# 2027. A cut-off upload fails the check and pauses new research. Replication is
+# stopped meanwhile, so the limit must still end a stalled upload.
+COMMAND_TIMEOUT_SECONDS = 10 * 60
 logger = logging.getLogger(__name__)
 
 
