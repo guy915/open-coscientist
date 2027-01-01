@@ -62,6 +62,9 @@ write_files:
       # Builds while the old containers keep serving, then drains research work
       # (docs/DEPLOYMENT.md quiesce barrier) before it replaces a running API.
       set -eu
+      # An attestation holds the build time, so it gives an unchanged image a new
+      # ID: every merge then restarted the containers and uploaded a full backup.
+      export BUILDX_NO_DEFAULT_ATTESTATIONS=1
       cd /srv/coscientist/repo
       git fetch -q origin main
       [ -f /etc/coscientist/api.env ] || exit 0
